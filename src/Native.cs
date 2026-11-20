@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.Drawing;
+using System.IO;
 using System.Runtime.InteropServices;
 using System.Text;
 
@@ -86,10 +87,45 @@ namespace CodeWindowTabs
 
         internal static HashSet<int> CodePids()
         {
+            return CodePids(new string[0]);
+        }
+
+        internal static HashSet<int> CodePids(IEnumerable<string> customExecutablePaths)
+        {
             var result = new HashSet<int>();
             foreach (string name in new[] { "Code", "Code - Insiders" })
                 foreach (var process in Process.GetProcessesByName(name))
                     using (process) result.Add(process.Id);
+            if (customExecutablePaths == null) return result;
+            foreach (string path in customExecutablePaths)
+            {
+                string name;
+                string expected;
+                try
+                {
+                    name = Path.GetFileNameWithoutExtension(path);
+                    expected = Path.GetFullPath(path);
+                }
+                catch (Exception)
+                {
+                    continue;
+                }
+                if (String.IsNullOrEmpty(name)) continue;
+                foreach (Process process in Process.GetProcessesByName(name))
+                    using (process)
+                    {
+                        try
+                        {
+                            ProcessModule module = process.MainModule;
+                            if (module != null && String.Equals(Path.GetFullPath(module.FileName), expected,
+                                StringComparison.OrdinalIgnoreCase))
+                                result.Add(process.Id);
+                        }
+                        catch (Exception)
+                        {
+                        }
+                    }
+            }
             return result;
         }
 

@@ -10,12 +10,14 @@ namespace CodeWindowTabs
     {
         private readonly ProjectGroup group = new ProjectGroup();
         private readonly Func<List<IntPtr>> discover;
+        private readonly VsCodeLauncher launcher;
         private readonly Timer timer = new Timer();
         private readonly ToolStrip tabs = new ProjectTabs();
         private readonly Label grip = new Label();
         private readonly Button menuButton = new Button();
         private readonly ContextMenuStrip menu = new ContextMenuStrip();
         private readonly ContextMenuStrip tabMenu = new ContextMenuStrip();
+        private readonly ContextMenuStrip launchMenu = new ContextMenuStrip();
         private readonly NotifyIcon tray = new NotifyIcon();
         private readonly ToolTip tips = new ToolTip();
         private readonly ToolStripMenuItem maximize = new ToolStripMenuItem();
@@ -29,9 +31,12 @@ namespace CodeWindowTabs
         private bool stackWarningShown;
         private int ticks;
 
-        internal TabStrip(Func<List<IntPtr>> discoverWindows)
+        internal TabStrip(Func<List<IntPtr>> discoverWindows, VsCodeLauncher vsCodeLauncher)
         {
+            if (vsCodeLauncher == null) throw new ArgumentNullException("vsCodeLauncher");
             discover = discoverWindows;
+            launcher = vsCodeLauncher;
+            launcher.Warning = ShowRuntimeWarning;
             group.Warning = ShowRuntimeWarning;
             group.Changed = true;
             Text = "Code Window Tabs";
@@ -82,7 +87,12 @@ namespace CodeWindowTabs
                 BeginGroupDrag(tabs, e, IsBlankStrip(e.Location));
             };
             tabs.MouseMove += delegate { MoveGroupDrag(); };
-            tabs.MouseUp += delegate { EndGroupDrag(true); };
+            tabs.MouseUp += delegate(object sender, MouseEventArgs e)
+            {
+                EndGroupDrag(true);
+                if (e.Button == MouseButtons.Right && IsBlankStrip(e.Location))
+                    ShowLaunchMenu();
+            };
             tabs.MouseCaptureChanged += delegate { CancelLostCapture(tabs); };
             menuButton.Text = "\u22ef";
             menuButton.AccessibleName = "Group menu";
@@ -181,9 +191,82 @@ namespace CodeWindowTabs
             return !tabs.OverflowButton.Visible || !tabs.OverflowButton.Bounds.Contains(location);
         }
 
+        private void ShowLaunchMenu()
+        {
+            ClearMenuItems(launchMenu);
+            List<VsCodeEdition> editions = launcher.Discover();
+            if (editions.Count == 0)
+                launchMenu.Items.Add(new ToolStripMenuItem("No VS Code installation detected")
+                {
+                    Enabled = false
+                });
+            foreach (VsCodeEdition edition in editions)
+            {
+                VsCodeEdition selected = edition;
+                var item = new ToolStripMenuItem(selected.DisplayName)
+                {
+                    ToolTipText = selected.ExecutablePath
+                };
+                item.DropDownItems.Add("New Window", null, delegate
+                {
+                    string error;
+                    if (!launcher.TryLaunchNewWindow(selected, out error))
+                        ShowRuntimeWarning(error);
+                });
+                item.DropDownItems.Add("Open Folder...", null, delegate
+                {
+                    OpenFolder(selected);
+                });
+                launchMenu.Items.Add(item);
+            }
+            launchMenu.Items.Add(new ToolStripSeparator());
+            launchMenu.Items.Add("Choose custom VS Code executable...", null,
+                delegate { ChooseCustomExecutable(); });
+            launchMenu.Show(Cursor.Position);
+        }
+
+        private void OpenFolder(VsCodeEdition edition)
+        {
+            using (var dialog = new FolderBrowserDialog())
+            {
+                dialog.Description = "Choose a folder to open in " + edition.DisplayName;
+                dialog.ShowNewFolderButton = true;
+                if (dialog.ShowDialog(this) != DialogResult.OK) return;
+                string error;
+                if (!launcher.TryLaunchFolder(edition, dialog.SelectedPath, out error))
+                    ShowRuntimeWarning(error);
+            }
+        }
+
+        private void ChooseCustomExecutable()
+        {
+            using (var dialog = new OpenFileDialog())
+            {
+                dialog.Title = "Choose a custom or portable VS Code executable";
+                dialog.Filter = "Windows executables (*.exe)|*.exe";
+                dialog.CheckFileExists = true;
+                dialog.Multiselect = false;
+                if (dialog.ShowDialog(this) != DialogResult.OK) return;
+                VsCodeEdition edition;
+                string error;
+                if (!launcher.TryAddCustom(dialog.FileName, out edition, out error))
+                    ShowRuntimeWarning(error);
+            }
+        }
+
+        private static void ClearMenuItems(ContextMenuStrip strip)
+        {
+            while (strip.Items.Count > 0)
+            {
+                ToolStripItem item = strip.Items[0];
+                strip.Items.RemoveAt(0);
+                item.Dispose();
+            }
+        }
+
         private void UpdateGroup(bool scan)
         {
-            if (closing || menu.Visible || tabMenu.Visible ||
+            if (closing || menu.Visible || tabMenu.Visible || launchMenu.Visible ||
                 tabs.OverflowButton.DropDown.Visible || groupDrag.Dragging) return;
             if (scan || group.Active != null && !group.Active.Alive) group.Scan(discover());
             else group.FollowForeground();
@@ -310,6 +393,8 @@ namespace CodeWindowTabs
                 tray.Dispose();
                 menu.Dispose();
                 tabMenu.Dispose();
+                ClearMenuItems(launchMenu);
+                launchMenu.Dispose();
                 tips.Dispose();
             }
             base.Dispose(disposing);

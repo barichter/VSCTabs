@@ -1,6 +1,8 @@
 using System;
 using System.Collections.Generic;
+using System.Diagnostics;
 using System.Drawing;
+using System.IO;
 using System.Linq;
 using System.Threading;
 using System.Windows.Forms;
@@ -18,6 +20,7 @@ namespace CodeWindowTabs
             Application.SetCompatibleTextRenderingDefault(false);
             Run("drag gesture threshold, cancellation, and source exclusion", TestDragGesture);
             Run("tab release preserves active selection, exclusion, and failure warnings", TestTabRelease);
+            Run("VS Code discovery, custom storage, arguments, and launch failures", TestVsCodeLauncher);
             if (failures == 0) Console.WriteLine("All Code Window Tabs feature tests passed.");
             else Console.Error.WriteLine(failures + " feature test group(s) failed.");
             return failures == 0 ? 0 : 1;
@@ -168,6 +171,127 @@ namespace CodeWindowTabs
             }
         }
 
+        private static void TestVsCodeLauncher()
+        {
+            string root = Path.GetFullPath(@"C:\VSCTabs Test");
+            string stablePath = Path.Combine(root, "Microsoft VS Code", "Code.exe");
+            string insidersPath = Path.Combine(root, "Microsoft VS Code Insiders", "Code - Insiders.exe");
+            string customPath = Path.Combine(root, "Portable Apps", "Code Portable.exe");
+            var files = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
+            {
+                stablePath,
+                insidersPath,
+                customPath
+            };
+            var store = new TestExecutableStore(new[]
+            {
+                stablePath.ToLowerInvariant(),
+                customPath
+            });
+            ProcessStartInfo started = null;
+            int starts = 0;
+            bool launchSucceeds = true;
+            var folders = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            string folder = Path.Combine(root, "Folder With Spaces");
+            folders.Add(folder);
+            var launcher = new VsCodeLauncher(store,
+                delegate(string path) { return files.Contains(path); },
+                delegate(string path) { return folders.Contains(path); },
+                delegate(ProcessStartInfo start)
+                {
+                    starts++;
+                    started = start;
+                    return launchSucceeds;
+                },
+                root,
+                root,
+                root);
+
+            List<VsCodeEdition> editions = launcher.Discover();
+            Assert(editions.Select(item => item.Kind).SequenceEqual(new[]
+                {
+                    VsCodeEditionKind.Stable,
+                    VsCodeEditionKind.Insiders,
+                    VsCodeEditionKind.Custom
+                }),
+                "Stable, Insiders, and custom editions were not deduplicated and ordered.");
+            Assert(store.Saves == 1 && store.Paths.Length == 1 &&
+                String.Equals(store.Paths[0], customPath, StringComparison.OrdinalIgnoreCase),
+                "The duplicate installed alias was not removed from custom settings.");
+            Assert(String.Equals(editions[2].ExecutablePath, customPath,
+                StringComparison.OrdinalIgnoreCase),
+                "The custom executable with spaces was not discovered.");
+
+            string secondCustom = Path.Combine(root, "Second Portable", "Code.exe");
+            files.Add(secondCustom);
+            VsCodeEdition added;
+            string error;
+            Assert(launcher.TryAddCustom(secondCustom, out added, out error),
+                "A valid custom executable could not be added: " + error);
+            Assert(added.Kind == VsCodeEditionKind.Custom && store.Paths.Length == 2 &&
+                store.Paths.Contains(secondCustom),
+                "A custom executable was not persisted through the injected store.");
+
+            Assert(!launcher.TryAddCustom(secondCustom, out added, out error),
+                "Adding a duplicate custom executable unexpectedly succeeded.");
+            Assert(error != null, "A duplicate custom executable did not report a reason.");
+            string notExecutable = Path.ChangeExtension(secondCustom, ".cmd");
+            files.Add(notExecutable);
+            Assert(!launcher.TryAddCustom(notExecutable, out added, out error),
+                "A non-executable custom path was accepted.");
+
+            Assert(VsCodeLauncher.BuildArguments(null) == "--new-window" &&
+                VsCodeLauncher.BuildArguments(String.Empty) == "--new-window",
+                "New-window argument construction was incorrect.");
+            Assert(VsCodeLauncher.BuildArguments(folder) ==
+                "--new-window " + VsCodeLauncher.QuoteArgument(folder),
+                "Folder arguments were not constructed with a quoted path.");
+            Assert(VsCodeLauncher.QuoteArgument("A \"B\"") == "\"A \\\"B\\\"\"",
+                "Embedded quotes were not escaped using Windows argument rules.");
+            Assert(VsCodeLauncher.QuoteArgument(@"C:\Folder\") == "\"C:\\Folder\\\\\"",
+                "Trailing path separators were not escaped using Windows argument rules.");
+
+            Assert(launcher.TryLaunchNewWindow(editions[0], out error),
+                "A healthy direct process start failed: " + error);
+            Assert(starts == 1 && started != null && !started.UseShellExecute &&
+                started.FileName == stablePath && started.Arguments == "--new-window",
+                "New-window launch did not invoke the executable directly.");
+            Assert(launcher.TryLaunchFolder(editions[1], folder, out error),
+                "A healthy Open Folder launch failed: " + error);
+            Assert(starts == 2 && started.FileName == insidersPath &&
+                started.Arguments == "--new-window " + VsCodeLauncher.QuoteArgument(folder),
+                "Open Folder launch did not quote and pass the selected directory.");
+
+            int beforeMissingFolder = starts;
+            Assert(!launcher.TryLaunchFolder(editions[0], folder + " Missing", out error) &&
+                starts == beforeMissingFolder && error != null,
+                "A missing folder was launched or did not report a reason.");
+            launchSucceeds = false;
+            Assert(!launcher.TryLaunchNewWindow(editions[0], out error) &&
+                starts == beforeMissingFolder + 1 && error != null,
+                "A failed process start did not produce exactly one failure.");
+
+            files.Remove(customPath);
+            launcher.Discover();
+            Assert(!launcher.CustomExecutablePaths().Any(path =>
+                String.Equals(path, customPath, StringComparison.OrdinalIgnoreCase)),
+                "A moved custom executable remained configured.");
+            Assert(!store.Paths.Any(path =>
+                String.Equals(path, customPath, StringComparison.OrdinalIgnoreCase)),
+                "A moved custom executable was not removed from persistent settings.");
+
+            var throwingStore = new TestExecutableStore(new string[0]) { ThrowOnSave = true };
+            var rejected = new VsCodeLauncher(throwingStore,
+                delegate(string path) { return files.Contains(path); },
+                delegate(string path) { return folders.Contains(path); },
+                delegate(ProcessStartInfo start) { return true; },
+                root, root, root);
+            Assert(!rejected.TryAddCustom(secondCustom, out added, out error) &&
+                rejected.CustomExecutablePaths().Count == 0,
+                "A failed custom settings write was left in memory.");
+            Assert(error != null, "A failed custom settings write did not report a reason.");
+        }
+
         private static bool BoundsEqual(Rectangle first, Rectangle second, int tolerance)
         {
             return Math.Abs(first.Left - second.Left) <= tolerance &&
@@ -199,6 +323,30 @@ namespace CodeWindowTabs
                 WindowState = FormWindowState.Normal;
                 Bounds = bounds;
                 Show();
+            }
+        }
+
+        private sealed class TestExecutableStore : IVsCodeExecutableStore
+        {
+            internal string[] Paths;
+            internal int Saves;
+            internal bool ThrowOnSave;
+
+            internal TestExecutableStore(string[] paths)
+            {
+                Paths = paths == null ? new string[0] : paths.ToArray();
+            }
+
+            public string[] Load()
+            {
+                return Paths.ToArray();
+            }
+
+            public void Save(string[] paths)
+            {
+                if (ThrowOnSave) throw new IOException("Injected settings write failure.");
+                Paths = paths.ToArray();
+                Saves++;
             }
         }
     }
