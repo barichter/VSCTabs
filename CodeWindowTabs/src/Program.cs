@@ -1,0 +1,29 @@
+using System;
+using System.Reflection;
+using System.Threading;
+using System.Windows.Forms;
+
+[assembly: AssemblyTitle("Code Window Tabs")]
+[assembly: AssemblyDescription("Group live Visual Studio Code project windows on Windows")]
+[assembly: AssemblyVersion("0.1.0.0")]
+[assembly: AssemblyFileVersion("0.1.0.0")]
+
+namespace CodeWindowTabs
+{
+    internal static class Program
+    {
+        [STAThread]
+        private static void Main()
+        {
+            bool first;
+            using (var instance = new Mutex(true, @"Local\CodeWindowTabs-9AC3910A", out first))
+            {
+                if (!first) return;
+                Application.EnableVisualStyles();
+                Application.SetCompatibleTextRenderingDefault(false);
+                using (var strip = new TabStrip(delegate { return Native.Windows(Native.CodePids()); }))
+                    Application.Run(strip);
+            }
+        }
+    }
+}

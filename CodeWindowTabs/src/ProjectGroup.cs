@@ -1,0 +1,447 @@
+using System;
+using System.Collections.Generic;
+using System.Drawing;
+using System.Linq;
+using System.Windows.Forms;
+
+namespace CodeWindowTabs
+{
+    internal sealed class Project
+    {
+        internal readonly IntPtr Window;
+        internal readonly int ProcessId;
+        internal Native.Placement Original;
+        internal readonly Rectangle OriginalBounds;
+        internal string Title;
+        internal bool Alive { get { return Native.IsWindow(Window) && Native.Pid(Window) == ProcessId; } }
+
+        internal Project(IntPtr window, Native.Placement placement)
+        {
+            Window = window;
+            ProcessId = Native.Pid(window);
+            Original = placement;
+            OriginalBounds = Native.Bounds(window);
+            Title = Native.Title(window);
+        }
+
+        internal static string Label(string title)
+        {
+            const string product = "Visual Studio Code";
+            string cleaned = title.Trim();
+            foreach (var sep in new[] { " - ", " \u2014 ", " \u2013 " })
+            {
+                int pos = cleaned.LastIndexOf(sep + product, StringComparison.OrdinalIgnoreCase);
+                if (pos < 0) continue;
+                cleaned = cleaned.Substring(0, pos);
+                pos = cleaned.LastIndexOf(sep, StringComparison.Ordinal);
+                return pos < 0 ? cleaned : cleaned.Substring(pos + sep.Length);
+            }
+            return cleaned.Length == 0 ? "VS Code" : cleaned;
+        }
+    }
+
+    internal sealed class ProjectGroup
+    {
+        internal readonly List<Project> Projects = new List<Project>();
+        private readonly Dictionary<IntPtr, int> excluded = new Dictionary<IntPtr, int>();
+        private readonly Dictionary<string, string> warningStates = new Dictionary<string, string>();
+        private readonly Func<IntPtr, Rectangle, bool> placeWindow;
+        internal Action<string> Warning;
+        internal Project Active { get; private set; }
+        internal Rectangle Body { get; private set; }
+        internal bool Maximized { get; private set; }
+        private Rectangle normalBody;
+        internal bool Changed { get; set; }
+
+        internal ProjectGroup() : this(new Func<IntPtr, Rectangle, bool>(Native.Place)) { }
+
+        internal ProjectGroup(Func<IntPtr, Rectangle, bool> place)
+        {
+            if (place == null) throw new ArgumentNullException("place");
+            placeWindow = place;
+        }
+
+        internal int StripHeight
+        {
+            get
+            {
+                uint dpi = Active == null ? 96u : Native.GetDpiForWindow(Active.Window);
+                return Math.Max(32, (int)Math.Round(36 * Math.Max(96u, dpi) / 96.0));
+            }
+        }
+
+        internal void Scan(IEnumerable<IntPtr> handles)
+        {
+            if (Projects.RemoveAll(p => !p.Alive) > 0) Changed = true;
+            foreach (IntPtr key in excluded.Keys.ToArray())
+                if (!Native.IsWindow(key) || Native.Pid(key) != excluded[key]) excluded.Remove(key);
+
+            IntPtr foreground = Native.GetForegroundWindow();
+            foreach (IntPtr h in handles)
+            {
+                if (excluded.ContainsKey(h) || Projects.Any(p => p.Window == h) || Native.IsHungAppWindow(h)) continue;
+                Native.Placement initial;
+                string captureOperation = "capture:" + h.ToString();
+                if (!Native.TryCapture(h, out initial))
+                {
+                    ReportFailure(captureOperation, "state-unavailable",
+                        "A VS Code window could not be enrolled because Windows denied its state. " +
+                        "Restore that window from the taskbar and leave the project open.");
+                    continue;
+                }
+                ClearFailure(captureOperation);
+                Projects.Add(new Project(h, initial));
+                Changed = true;
+            }
+
+            if ((Active != null && !Projects.Contains(Active)) || (Active == null && Projects.Count > 0))
+            {
+                Active = null;
+                var first = Projects.FirstOrDefault(p => p.Window == foreground) ??
+                    Projects.FirstOrDefault(p => !Native.IsIconic(p.Window)) ?? Projects.FirstOrDefault();
+                if (first != null) Select(first, Body.IsEmpty, false);
+                else { Body = Rectangle.Empty; Maximized = false; }
+                Changed = true;
+            }
+            FollowForeground();
+            foreach (var p in Projects)
+            {
+                string title = Native.Title(p.Window);
+                if (p.Title != title) { p.Title = title; Changed = true; }
+                if (Active != null && p != Active && !Native.IsIconic(p.Window) &&
+                    !Native.IsHungAppWindow(p.Window))
+                    Minimize(p);
+            }
+        }
+
+        internal void FollowForeground()
+        {
+            FollowForeground(Native.GetForegroundWindow());
+        }
+
+        internal void FollowForeground(IntPtr foreground)
+        {
+            var p = Projects.FirstOrDefault(w => w.Window == foreground && w.Alive && !Native.IsIconic(w.Window));
+            if (p != null && p != Active) Select(p, false, false);
+        }
+
+        internal void Select(Project next, bool initial, bool focus)
+        {
+            if (next == null || !next.Alive || Native.IsHungAppWindow(next.Window)) return;
+            var last = Active;
+            bool wasMax = Native.IsZoomed(next.Window) || (Native.IsIconic(next.Window) && (next.Original.Flags & 2) != 0);
+            if (last != null && last.Alive && last != next && !Native.IsIconic(last.Window)) Observe();
+
+            Native.Placement previous;
+            if (!Native.TryCapture(next.Window, out previous))
+            {
+                ReportFailure(Operation("capture-before-select", next), "state-unavailable",
+                    "Could not read the state of \"" + ProjectName(next) +
+                    "\". Restore that VS Code window, then select it again.");
+                return;
+            }
+            Rectangle previousBounds = Native.Bounds(next.Window);
+            ClearFailure(Operation("capture-before-select", next));
+
+            if (Native.IsIconic(next.Window) || Native.IsZoomed(next.Window))
+            {
+                if (!Native.TryRestore(next.Window))
+                {
+                    bool recovered = Native.TryRestorePlacement(next.Window, previous, previousBounds);
+                    ReportFailure(Operation("restore-for-select", next), recovered ? "recovered" : "not-recovered",
+                        "Windows could not restore \"" + ProjectName(next) + "\". " +
+                        (recovered ? "Its previous state was restored; try selecting it again." :
+                            "Restore it from the taskbar before selecting it again."));
+                    return;
+                }
+                ClearFailure(Operation("restore-for-select", next));
+            }
+
+            bool useInitial = initial || Body.IsEmpty;
+            bool candidateMax = useInitial ? wasMax : Maximized;
+            Rectangle candidateNormal = useInitial ? Fit(Native.Bounds(next.Window), false) : normalBody;
+            Rectangle candidateBody = useInitial || !candidateMax ? (useInitial ? candidateNormal : Body) :
+                Fit(Body, true);
+            if (candidateNormal.IsEmpty && !candidateMax) candidateNormal = candidateBody;
+            if (!placeWindow(next.Window, candidateBody))
+            {
+                bool recovered = Native.TryRestorePlacement(next.Window, previous, previousBounds);
+                ReportFailure(Operation("place-for-select", next), recovered ? "recovered" : "not-recovered",
+                    "Windows could not place \"" + ProjectName(next) + "\". " +
+                    (recovered ? "The previous project is still active; try selecting this window again." :
+                        "The previous project is still active. Restore this window from the taskbar or release it."));
+                return;
+            }
+            ClearFailure(Operation("place-for-select", next));
+
+            Active = next;
+            Body = candidateBody;
+            Maximized = candidateMax;
+            if (!Maximized || useInitial) normalBody = candidateNormal;
+            if (focus) Focus(next);
+            if (last != null && last != next && last.Alive && !Native.IsHungAppWindow(last.Window))
+                Minimize(last);
+            Changed = true;
+        }
+
+        internal bool FocusActive()
+        {
+            return Active == null ? false : Focus(Active);
+        }
+
+        // All group geometry is expressed as the visible VS Code body in physical screen pixels.
+        private Rectangle Fit(Rectangle body, bool maximize)
+        {
+            Rectangle work = Screen.FromRectangle(body).WorkingArea;
+            int strip = StripHeight;
+            if (maximize) return Rectangle.FromLTRB(work.Left, work.Top + strip, work.Right, work.Bottom);
+            int width = Math.Min(Math.Max(300, body.Width), work.Width);
+            int height = Math.Min(Math.Max(180, body.Height), Math.Max(180, work.Height - strip));
+            return new Rectangle(Math.Max(work.Left, Math.Min(body.X, work.Right - width)),
+                Math.Max(work.Top + strip, Math.Min(body.Y, work.Bottom - height)), width, height);
+        }
+
+        internal void Observe()
+        {
+            if (Active == null || !Active.Alive || Native.IsIconic(Active.Window) || Native.IsHungAppWindow(Active.Window)) return;
+            if (Native.IsZoomed(Active.Window))
+            {
+                Native.Placement previous;
+                if (!Native.TryCapture(Active.Window, out previous))
+                {
+                    ReportFailure(Operation("native-maximize", Active), "restore-failed",
+                        "Windows could not translate a native maximize on \"" + ProjectName(Active) +
+                        "\" into group geometry. Restore the window and try again.");
+                    return;
+                }
+                Rectangle previousBounds = Native.Bounds(Active.Window);
+                if (!Native.TryRestore(Active.Window))
+                {
+                    bool recovered = Native.TryRestorePlacement(Active.Window, previous, previousBounds);
+                    ReportFailure(Operation("native-maximize", Active), recovered ? "recovered" : "not-recovered",
+                        "Windows could not translate a native maximize on \"" + ProjectName(Active) +
+                        "\" into group geometry. " + (recovered ? "Its previous state was restored." :
+                            "Restore the window and try again."));
+                    return;
+                }
+                if (!Maximized) normalBody = Body;
+                var candidate = Fit(Body, true);
+                if (placeWindow(Active.Window, candidate))
+                {
+                    Body = candidate;
+                    Maximized = true;
+                    ClearFailure(Operation("native-maximize", Active));
+                }
+                else
+                {
+                    bool recovered = Native.TryRestorePlacement(Active.Window, previous, previousBounds);
+                    ReportFailure(Operation("native-maximize", Active), recovered ? "recovered" : "not-recovered",
+                        "Windows could not resize the active project after maximize. " +
+                        (recovered ? "Its previous window state was restored." :
+                            "Use the taskbar window menu to restore or move it."));
+                }
+                return;
+            }
+            var actual = Native.Bounds(Active.Window);
+            if (actual.Width < 1 || actual.Height < 1) return;
+            if (actual != Body)
+            {
+                Maximized = false;
+                Body = actual;
+                normalBody = actual;
+            }
+            // Native title-bar drags and Snap can put the top edge against the work area.
+            // Reserve the tab row once the user's drag finishes.
+            if (Native.GetAsyncKeyState(1) >= 0)
+            {
+                var work = Screen.FromRectangle(Body).WorkingArea;
+                if (Body.Top - StripHeight < work.Top)
+                {
+                    Native.Placement previous;
+                    if (!Native.TryCapture(Active.Window, out previous))
+                    {
+                        ReportFailure(Operation("reserve-strip", Active), "state-unavailable",
+                            "Windows did not expose the state of \"" + ProjectName(Active) +
+                            "\" while reserving the tab row. Move it slightly and try again.");
+                        return;
+                    }
+                    int bottom = Math.Max(work.Top + StripHeight + 180, Body.Bottom);
+                    var candidate = Rectangle.FromLTRB(Body.Left, work.Top + StripHeight, Body.Right, bottom);
+                    if (placeWindow(Active.Window, candidate))
+                    {
+                        Body = candidate;
+                        if (!Maximized) normalBody = Body;
+                        ClearFailure(Operation("reserve-strip", Active));
+                    }
+                    else
+                    {
+                        bool recovered = Native.TryRestorePlacement(Active.Window, previous, actual);
+                        ReportFailure(Operation("reserve-strip", Active), recovered ? "recovered" : "not-recovered",
+                            "Windows did not accept the group position for \"" + ProjectName(Active) + "\". " +
+                            (recovered ? "The previous valid position was restored." :
+                                "Move the window slightly, or drag the tab strip again."));
+                    }
+                }
+            }
+        }
+
+        internal void ToggleMaximize()
+        {
+            if (Active == null || !Active.Alive) return;
+            Native.Placement previous;
+            if (!Native.TryCapture(Active.Window, out previous))
+            {
+                ReportFailure(Operation("toggle-maximize", Active), "state-unavailable",
+                    "Windows did not expose the state of \"" + ProjectName(Active) +
+                    "\". Restore that window before changing group size.");
+                return;
+            }
+            Rectangle previousBounds = Native.Bounds(Active.Window);
+            bool candidateMax = !Maximized;
+            var candidateNormal = candidateMax ? Body : normalBody;
+            var candidate = Fit(candidateMax ? Body : normalBody, candidateMax);
+            if (!placeWindow(Active.Window, candidate))
+            {
+                bool recovered = Native.TryRestorePlacement(Active.Window, previous, previousBounds);
+                ReportFailure(Operation("toggle-maximize", Active), recovered ? "recovered" : "not-recovered",
+                    "Windows could not " + (candidateMax ? "maximize" : "restore") + " \"" +
+                    ProjectName(Active) + "\". " + (recovered ? "Its prior size was restored." :
+                        "Use its taskbar window menu and try again."));
+                return;
+            }
+            if (!Maximized) normalBody = candidateNormal;
+            Maximized = candidateMax;
+            Body = candidate;
+            ClearFailure(Operation("toggle-maximize", Active));
+        }
+
+        internal void DragTo(Point point, Point offset)
+        {
+            if (Active == null || !Active.Alive) return;
+            Native.Placement previous;
+            if (!Native.TryCapture(Active.Window, out previous))
+            {
+                ReportFailure(Operation("drag-place", Active), "state-unavailable",
+                    "Windows did not expose the state of \"" + ProjectName(Active) +
+                    "\". Release the mouse and try dragging again.");
+                return;
+            }
+            Rectangle previousBounds = Native.Bounds(Active.Window);
+            var baseBody = Maximized ? Fit(normalBody, false) : Body;
+            var candidate = new Rectangle(point.X - Math.Min(offset.X, baseBody.Width - 24),
+                point.Y - offset.Y + StripHeight, baseBody.Width, baseBody.Height);
+            if (!placeWindow(Active.Window, candidate))
+            {
+                bool recovered = Native.TryRestorePlacement(Active.Window, previous, previousBounds);
+                ReportFailure(Operation("drag-place", Active), recovered ? "recovered" : "not-recovered",
+                    "Windows could not move \"" + ProjectName(Active) + "\". " +
+                    (recovered ? "Its prior position was restored." :
+                        "Release the mouse, then drag the tab strip again."));
+                return;
+            }
+            Maximized = false;
+            Body = candidate;
+            normalBody = Body;
+            ClearFailure(Operation("drag-place", Active));
+        }
+
+        internal bool Release(Project project)
+        {
+            if (project == null || !Projects.Contains(project)) return true;
+            excluded[project.Window] = project.ProcessId;
+            Projects.Remove(project);
+            bool wasActive = project == Active;
+            if (wasActive) Active = null;
+            bool restored = ReturnWindow(project);
+            if (!restored)
+                ReportFailure(Operation("release-restore", project), "restore-failed",
+                    "The project \"" + ProjectName(project) +
+                    "\" was released but Windows could not restore its original position and state. " +
+                    "Restore it from the taskbar or use Alt+Space, Move/Restore.");
+            else
+                ClearFailure(Operation("release-restore", project));
+            if (wasActive && Projects.Count > 0) Select(Projects[0], false, true);
+            if (Projects.Count == 0) { Body = Rectangle.Empty; Maximized = false; }
+            Changed = true;
+            return restored;
+        }
+
+        internal void AllowReleased() { excluded.Clear(); }
+
+        internal List<Project> ReleaseAll()
+        {
+            var failed = new List<Project>();
+            foreach (var p in Projects.ToArray())
+                if (!ReturnWindow(p)) failed.Add(p);
+            Projects.Clear();
+            Active = null;
+            Body = Rectangle.Empty;
+            warningStates.Clear();
+            return failed;
+        }
+
+        private static bool ReturnWindow(Project p)
+        {
+            if (!p.Alive) return true;
+            var placement = p.Original;
+            // Ask Windows to queue restoration if the editor's UI thread is busy.
+            if (Native.IsHungAppWindow(p.Window)) placement.Flags |= 4;
+            return Native.TryRestorePlacement(p.Window, placement, p.OriginalBounds);
+        }
+
+        private bool Minimize(Project p)
+        {
+            if (p == null || !p.Alive) return true;
+            string operation = Operation("minimize", p);
+            if (Native.TryMinimize(p.Window))
+            {
+                ClearFailure(operation);
+                return true;
+            }
+            ReportFailure(operation, "not-minimized",
+                "Windows could not minimize the inactive project \"" + ProjectName(p) +
+                "\". Release it from the group menu if it should stay independent.");
+            return false;
+        }
+
+        private bool Focus(Project project)
+        {
+            if (project == null || !project.Alive) return false;
+            string operation = Operation("focus", project);
+            if (Native.TryFocus(project.Window))
+            {
+                ClearFailure(operation);
+                return true;
+            }
+            ReportFailure(operation, "not-foreground",
+                "Windows did not give keyboard focus to \"" + ProjectName(project) +
+                "\". Click that VS Code window once or use Alt+Tab; the tab remains selected.");
+            return false;
+        }
+
+        private void ReportFailure(string operation, string state, string message)
+        {
+            string previous;
+            if (warningStates.TryGetValue(operation, out previous) && previous == state) return;
+            warningStates[operation] = state;
+            if (Warning != null) Warning(message);
+        }
+
+        private void ClearFailure(string operation)
+        {
+            warningStates.Remove(operation);
+        }
+
+        private static string Operation(string name, Project project)
+        {
+            return name + ":" + project.Window.ToString();
+        }
+
+        private static string ProjectName(Project project)
+        {
+            string label = Project.Label(project.Title);
+            return label.Length == 0 ? "VS Code window" : label;
+        }
+    }
+}
+
