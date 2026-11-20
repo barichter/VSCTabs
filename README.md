@@ -54,7 +54,7 @@ its temporary test executable after the run.
 | Action | How |
 | --- | --- |
 | Select a project | Click its tab. Keyboard input goes to that VS Code window. |
-| Move the group | Drag the dotted grip at the left of the tabs, or drag the VS Code title bar. |
+| Move the group | Drag the dotted grip at the left of the tabs, drag blank space on the strip, or drag the VS Code title bar. A short click without roughly 4 pixels of movement does not start a drag. |
 | Resize | Resize the visible editor. Other projects use that size when selected. |
 | Maximize or restore | Double-click the grip, or use the menu at the right of the strip. |
 | Minimize or bring back | Minimize the visible editor. Restore a project from the Windows taskbar to bring the strip back. |
@@ -74,6 +74,10 @@ click selects that project and minimizes the previously active managed project.
 Unrelated foreground windows do not change the selection. The tab strip and
 released windows are ignored. A released window remains excluded from discovery
 and group minimization until **Include released windows again** is selected.
+
+Group dragging starts only from the dotted grip or blank strip background.
+Tab surfaces, the overflow control, and strip menus are excluded so a tab click
+or context-menu interaction cannot accidentally move the group.
 
 If Windows rejects a requested placement, the candidate does not become active.
 The previous project retains its valid geometry and active state, and the utility
@@ -114,6 +118,7 @@ src/
   Program.cs       Single-instance startup and WinForms entry point
   Native.cs        Win32 and DWM interop
   ProjectGroup.cs  Enrollment, selection, geometry, recovery, and release state
+  DragGesture.cs   Threshold and cancellation state for drag interactions
   TabStrip.cs      Tab strip UI, controls, polling, and notifications
   app.manifest     Privilege and DPI declarations
 tests/
@@ -132,7 +137,8 @@ were run successfully on a Windows desktop after the root-layout refactor:
 
 - `build.cmd` completed with `csc.exe` at warning level 4 with no reported
   warnings.
-- `test.cmd` passed the group discovery, foreground following, switching,
+- `test.cmd` passed the drag-threshold/cancellation/exclusion, group discovery,
+  foreground following, switching,
   inactive minimization, release/reinclude, geometry, maximize/restore, drag,
   failed-placement rollback, warning deduplication, and release-all cases.
 - `git diff --check` is part of the repository-maintenance validation.
@@ -143,6 +149,7 @@ auxiliary-window, or VS Code save-prompt behavior from this harness.
 
 Manual validation is still required before a public release for:
 
+- blank-strip group dragging while preserving clicks, menus, and overflow;
 - live stable VS Code and VS Code Insiders projects;
 - mixed-DPI and multi-monitor movement;
 - Snap and complex z-order combinations;

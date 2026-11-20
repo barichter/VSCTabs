@@ -20,8 +20,9 @@ namespace CodeWindowTabs
         private readonly ToolStripMenuItem maximize = new ToolStripMenuItem();
         private readonly ToolStripMenuItem release = new ToolStripMenuItem("Release selected window");
         private readonly Font tabFont = new Font("Segoe UI", 9F);
-        private Point? dragStart, dragOffset;
-        private bool dragging, closing;
+        private readonly DragGesture groupDrag = new DragGesture(4);
+        private Control dragCapture;
+        private bool closing;
         private bool stackWarningShown;
         private int ticks;
 
@@ -50,30 +51,19 @@ namespace CodeWindowTabs
             tips.SetToolTip(grip, "Drag to move the group. Double-click to maximize or restore.");
             grip.MouseDown += delegate(object sender, MouseEventArgs e)
             {
-                if (e.Button != MouseButtons.Left) return;
-                if (e.Clicks == 2)
+                if (e.Button == MouseButtons.Left && e.Clicks == 2)
                 {
-                    EndDrag();
+                    EndGroupDrag(false);
                     group.ToggleMaximize();
                     PositionStrip();
                     FocusProject();
                     return;
                 }
-                dragStart = Cursor.Position;
-                dragOffset = new Point(Cursor.Position.X - Left, Cursor.Position.Y - Top);
-                grip.Capture = true;
+                BeginGroupDrag(grip, e, true);
             };
-            grip.MouseMove += delegate
-            {
-                if (!dragStart.HasValue || !dragOffset.HasValue || !grip.Capture) return;
-                var point = Cursor.Position;
-                if (!dragging && Math.Abs(point.X - dragStart.Value.X) + Math.Abs(point.Y - dragStart.Value.Y) < 4) return;
-                dragging = true;
-                if (group.Active == null) Location = new Point(point.X - dragOffset.Value.X, point.Y - dragOffset.Value.Y);
-                else { group.DragTo(point, dragOffset.Value); PositionStrip(); }
-            };
-            grip.MouseUp += delegate { EndDrag(); };
-            grip.MouseCaptureChanged += delegate { if (!grip.Capture) EndDrag(); };
+            grip.MouseMove += delegate { MoveGroupDrag(); };
+            grip.MouseUp += delegate { EndGroupDrag(true); };
+            grip.MouseCaptureChanged += delegate { CancelLostCapture(grip); };
 
             tabs.Dock = DockStyle.Fill;
             tabs.AutoSize = false;
@@ -84,6 +74,13 @@ namespace CodeWindowTabs
             tabs.Renderer = new TabRenderer();
             tabs.Font = tabFont;
             tabs.TabStop = true;
+            tabs.MouseDown += delegate(object sender, MouseEventArgs e)
+            {
+                BeginGroupDrag(tabs, e, IsBlankStrip(e.Location));
+            };
+            tabs.MouseMove += delegate { MoveGroupDrag(); };
+            tabs.MouseUp += delegate { EndGroupDrag(true); };
+            tabs.MouseCaptureChanged += delegate { CancelLostCapture(tabs); };
             menuButton.Text = "\u22ef";
             menuButton.AccessibleName = "Group menu";
             menuButton.Dock = DockStyle.Right;
@@ -127,18 +124,54 @@ namespace CodeWindowTabs
 
         protected override bool ShowWithoutActivation { get { return true; } }
 
-        private void EndDrag()
+        private void BeginGroupDrag(Control source, MouseEventArgs e, bool eligibleSurface)
         {
-            bool hadPointer = dragStart.HasValue;
-            dragStart = dragOffset = null;
-            dragging = false;
-            if (grip.Capture) grip.Capture = false;
-            if (hadPointer && Native.GetForegroundWindow() == Handle) FocusProject();
+            Point point = Cursor.Position;
+            if (!groupDrag.Begin(e.Button == MouseButtons.Left, eligibleSurface, point,
+                new Point(point.X - Left, point.Y - Top))) return;
+            dragCapture = source;
+            source.Capture = true;
+        }
+
+        private void MoveGroupDrag()
+        {
+            if (dragCapture == null || !dragCapture.Capture) return;
+            Point point = Cursor.Position;
+            if (!groupDrag.Move(point)) return;
+            if (group.Active == null)
+                Location = new Point(point.X - groupDrag.Offset.X, point.Y - groupDrag.Offset.Y);
+            else
+            {
+                group.DragTo(point, groupDrag.Offset);
+                PositionStrip();
+            }
+        }
+
+        private void EndGroupDrag(bool restoreFocus)
+        {
+            bool hadPointer = groupDrag.End();
+            Control source = dragCapture;
+            dragCapture = null;
+            if (source != null && source.Capture) source.Capture = false;
+            if (restoreFocus && hadPointer && Native.GetForegroundWindow() == Handle) FocusProject();
+        }
+
+        private void CancelLostCapture(Control source)
+        {
+            if (source.Capture || dragCapture != source) return;
+            groupDrag.Cancel();
+            dragCapture = null;
+        }
+
+        private bool IsBlankStrip(Point location)
+        {
+            if (tabs.GetItemAt(location) != null) return false;
+            return !tabs.OverflowButton.Visible || !tabs.OverflowButton.Bounds.Contains(location);
         }
 
         private void UpdateGroup(bool scan)
         {
-            if (closing || menu.Visible || tabs.OverflowButton.DropDown.Visible || dragging) return;
+            if (closing || menu.Visible || tabs.OverflowButton.DropDown.Visible || groupDrag.Dragging) return;
             if (scan || group.Active != null && !group.Active.Alive) group.Scan(discover());
             else group.FollowForeground();
             group.Observe();
@@ -217,7 +250,7 @@ namespace CodeWindowTabs
             var desired = new Rectangle(body.X, body.Y - h, body.Width, h);
             if (Bounds != desired) Bounds = desired;
             if (!Visible) Show();
-            if (!grip.Capture && Native.GetForegroundWindow() != Handle)
+            if (dragCapture == null && Native.GetForegroundWindow() != Handle)
             {
                 if (Native.StackStrip(Handle, active.Window)) stackWarningShown = false;
                 else if (!stackWarningShown)

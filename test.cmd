@@ -8,7 +8,9 @@ if errorlevel 1 (
   exit /b 1
 )
 set "temporary=artifacts\CodeWindowTabs.Tests.build.exe"
+set "featureTemporary=artifacts\CodeWindowTabs.FeatureTests.build.exe"
 if exist "%temporary%" del /q "%temporary%" >nul 2>&1
+if exist "%featureTemporary%" del /q "%featureTemporary%" >nul 2>&1
 set "compiler=%SystemRoot%\Microsoft.NET\Framework64\v4.0.30319\csc.exe"
 if not exist "%compiler%" set "compiler=%SystemRoot%\Microsoft.NET\Framework\v4.0.30319\csc.exe"
 if not exist "%compiler%" (
@@ -16,7 +18,7 @@ if not exist "%compiler%" (
   popd
   exit /b 1
 )
-"%compiler%" /nologo /optimize+ /warn:4 /target:exe /platform:anycpu /win32manifest:src\app.manifest /reference:System.Windows.Forms.dll /reference:System.Drawing.dll /out:"%temporary%" tests\*.cs src\Native.cs src\ProjectGroup.cs
+"%compiler%" /nologo /optimize+ /warn:4 /target:exe /platform:anycpu /win32manifest:src\app.manifest /reference:System.Windows.Forms.dll /reference:System.Drawing.dll /out:"%temporary%" tests\ProjectGroupTests.cs src\Native.cs src\ProjectGroup.cs
 if errorlevel 1 (
   del /q "%temporary%" >nul 2>&1
   echo Test compilation failed.
@@ -28,6 +30,21 @@ set "testResult=%errorlevel%"
 del /q "%temporary%" >nul 2>&1
 if not "%testResult%"=="0" (
   echo Code Window Tabs tests failed.
+  popd
+  exit /b %testResult%
+)
+"%compiler%" /nologo /optimize+ /warn:4 /target:exe /platform:anycpu /win32manifest:src\app.manifest /reference:System.Windows.Forms.dll /reference:System.Drawing.dll /out:"%featureTemporary%" tests\InteractionTests.cs src\DragGesture.cs
+if errorlevel 1 (
+  del /q "%featureTemporary%" >nul 2>&1
+  echo Feature test compilation failed.
+  popd
+  exit /b 1
+)
+"%featureTemporary%"
+set "testResult=%errorlevel%"
+del /q "%featureTemporary%" >nul 2>&1
+if not "%testResult%"=="0" (
+  echo Code Window Tabs feature tests failed.
   popd
   exit /b %testResult%
 )
