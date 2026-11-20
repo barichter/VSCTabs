@@ -15,13 +15,16 @@ namespace CodeWindowTabs
         private readonly Label grip = new Label();
         private readonly Button menuButton = new Button();
         private readonly ContextMenuStrip menu = new ContextMenuStrip();
+        private readonly ContextMenuStrip tabMenu = new ContextMenuStrip();
         private readonly NotifyIcon tray = new NotifyIcon();
         private readonly ToolTip tips = new ToolTip();
         private readonly ToolStripMenuItem maximize = new ToolStripMenuItem();
         private readonly ToolStripMenuItem release = new ToolStripMenuItem("Release selected window");
+        private readonly ToolStripMenuItem releaseTab = new ToolStripMenuItem("Release this window");
         private readonly Font tabFont = new Font("Segoe UI", 9F);
         private readonly DragGesture groupDrag = new DragGesture(4);
         private Control dragCapture;
+        private Project tabMenuProject;
         private bool closing;
         private bool stackWarningShown;
         private int ticks;
@@ -111,6 +114,15 @@ namespace CodeWindowTabs
                 maximize.Text = group.Maximized ? "Restore group size" : "Maximize group";
                 maximize.Enabled = release.Enabled = group.Active != null;
             };
+            releaseTab.Click += delegate
+            {
+                Project project = tabMenuProject;
+                tabMenuProject = null;
+                if (project != null && group.Projects.Contains(project)) group.Release(project);
+                BeginInvoke(new Action(delegate { UpdateGroup(false); }));
+            };
+            tabMenu.Items.Add(releaseTab);
+            tabMenu.Closed += delegate { tabMenuProject = null; };
 
             tray.Icon = SystemIcons.Application;
             tray.Text = Text + " " + Application.ProductVersion;
@@ -171,7 +183,8 @@ namespace CodeWindowTabs
 
         private void UpdateGroup(bool scan)
         {
-            if (closing || menu.Visible || tabs.OverflowButton.DropDown.Visible || groupDrag.Dragging) return;
+            if (closing || menu.Visible || tabMenu.Visible ||
+                tabs.OverflowButton.DropDown.Visible || groupDrag.Dragging) return;
             if (scan || group.Active != null && !group.Active.Alive) group.Scan(discover());
             else group.FollowForeground();
             group.Observe();
@@ -221,6 +234,13 @@ namespace CodeWindowTabs
                                 FocusProject();
                             UpdateGroup(false);
                         }));
+                    };
+                    tab.MouseUp += delegate(object sender, MouseEventArgs e)
+                    {
+                        if (e.Button != MouseButtons.Right) return;
+                        tabMenuProject = project;
+                        releaseTab.Enabled = project.Alive && group.Projects.Contains(project);
+                        tabMenu.Show(Cursor.Position);
                     };
                     tabs.Items.Add(tab);
                 }
@@ -289,6 +309,7 @@ namespace CodeWindowTabs
                 timer.Dispose();
                 tray.Dispose();
                 menu.Dispose();
+                tabMenu.Dispose();
                 tips.Dispose();
             }
             base.Dispose(disposing);
@@ -302,7 +323,9 @@ namespace CodeWindowTabs
                 // Activate the strip and deliver the first click even while the editor has focus.
                 if (message.Msg == 0x21) // WM_MOUSEACTIVATE
                 {
-                    message.Result = (IntPtr)1; // MA_ACTIVATE
+                    int mouseMessage = (int)((message.LParam.ToInt64() >> 16) & 0xffff);
+                    // A tab context menu must not foreground the strip and obscure editor focus.
+                    message.Result = (IntPtr)(mouseMessage == 0x204 || mouseMessage == 0x206 ? 3 : 1);
                     return;
                 }
                 base.WndProc(ref message);

@@ -59,7 +59,7 @@ its temporary test executable after the run.
 | Maximize or restore | Double-click the grip, or use the menu at the right of the strip. |
 | Minimize or bring back | Minimize the visible editor. Restore a project from the Windows taskbar to bring the strip back. |
 | Open another project | Open it in a new VS Code window. The utility discovers it automatically. |
-| Keep a project separate | Select its tab and choose **Release selected window** from the group menu. Use **Include released windows again** to return it to the group. |
+| Keep a project separate | Right-click its tab and choose **Release this window**. The tab is not selected merely by opening the menu. The group menu retains **Release selected window** as a fallback. Use **Include released windows again** to return a released project. |
 | Close a project | Use the VS Code window's close button. VS Code continues to handle its normal save prompts. |
 | Exit the utility | Choose **Exit and release all windows** from the strip menu or notification-area icon. |
 
@@ -74,6 +74,8 @@ click selects that project and minimizes the previously active managed project.
 Unrelated foreground windows do not change the selection. The tab strip and
 released windows are ignored. A released window remains excluded from discovery
 and group minimization until **Include released windows again** is selected.
+Releasing an inactive tab leaves the active project unchanged; releasing the
+active project selects a remaining managed project.
 
 Group dragging starts only from the dotted grip or blank strip background.
 Tab surfaces, the overflow control, and strip menus are excluded so a tab click
@@ -137,7 +139,8 @@ were run successfully on a Windows desktop after the root-layout refactor:
 
 - `build.cmd` completed with `csc.exe` at warning level 4 with no reported
   warnings.
-- `test.cmd` passed the drag-threshold/cancellation/exclusion, group discovery,
+- `test.cmd` passed the drag-threshold/cancellation/exclusion, inactive/active
+  tab release, release exclusion and warning, group discovery,
   foreground following, switching,
   inactive minimization, release/reinclude, geometry, maximize/restore, drag,
   failed-placement rollback, warning deduplication, and release-all cases.
@@ -150,6 +153,8 @@ auxiliary-window, or VS Code save-prompt behavior from this harness.
 Manual validation is still required before a public release for:
 
 - blank-strip group dragging while preserving clicks, menus, and overflow;
+- right-click release for active, inactive, and overflowed tabs without changing
+  editor focus merely by opening the menu;
 - live stable VS Code and VS Code Insiders projects;
 - mixed-DPI and multi-monitor movement;
 - Snap and complex z-order combinations;
