@@ -175,8 +175,13 @@ namespace CodeWindowTabs
         private static void TestVsCodeLauncher()
         {
             string root = Path.GetFullPath(@"C:\VSCTabs Test");
-            string stablePath = Path.Combine(root, "Microsoft VS Code", "Code.exe");
-            string insidersPath = Path.Combine(root, "Microsoft VS Code Insiders", "Code - Insiders.exe");
+            string localApplicationData = Path.Combine(root, "Local AppData");
+            string programs = Path.Combine(localApplicationData, "Programs");
+            string programFiles = Path.Combine(root, "Program Files");
+            string programFilesX86 = Path.Combine(root, "Program Files (x86)");
+            string stablePath = Path.Combine(programs, "Microsoft VS Code", "Code.exe");
+            string insidersPath = Path.Combine(programs, "Microsoft VS Code Insiders",
+                "Code - Insiders.exe");
             string customPath = Path.Combine(root, "Portable Apps", "Code Portable.exe");
             var files = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
             {
@@ -204,9 +209,9 @@ namespace CodeWindowTabs
                     started = start;
                     return launchSucceeds;
                 },
-                root,
-                root,
-                root);
+                localApplicationData,
+                programFiles,
+                programFilesX86);
 
             List<VsCodeEdition> editions = launcher.Discover();
             Assert(editions.Select(item => item.Kind).SequenceEqual(new[]
@@ -286,11 +291,43 @@ namespace CodeWindowTabs
                 delegate(string path) { return files.Contains(path); },
                 delegate(string path) { return folders.Contains(path); },
                 delegate(ProcessStartInfo start) { return true; },
-                root, root, root);
+                localApplicationData, programFiles, programFilesX86);
             Assert(!rejected.TryAddCustom(secondCustom, out added, out error) &&
                 rejected.CustomExecutablePaths().Count == 0,
                 "A failed custom settings write was left in memory.");
             Assert(error != null, "A failed custom settings write did not report a reason.");
+
+            string machineStable = Path.Combine(programFiles, "Microsoft VS Code", "Code.exe");
+            string machineInsiders = Path.Combine(programFilesX86,
+                "Microsoft VS Code Insiders", "Code - Insiders.exe");
+            var machineLauncher = new VsCodeLauncher(new TestExecutableStore(new string[0]),
+                delegate(string path)
+                {
+                    return String.Equals(path, machineStable, StringComparison.OrdinalIgnoreCase) ||
+                        String.Equals(path, machineInsiders, StringComparison.OrdinalIgnoreCase);
+                },
+                delegate(string path) { return false; },
+                delegate(ProcessStartInfo start) { return true; },
+                localApplicationData, programFiles, programFilesX86);
+            List<VsCodeEdition> machineEditions = machineLauncher.Discover();
+            Assert(machineEditions.Count == 2 &&
+                String.Equals(machineEditions[0].ExecutablePath, machineStable,
+                    StringComparison.OrdinalIgnoreCase) &&
+                String.Equals(machineEditions[1].ExecutablePath, machineInsiders,
+                    StringComparison.OrdinalIgnoreCase),
+                "Program Files and Program Files (x86) fallback discovery was lost.");
+
+            var checkedPaths = new List<string>();
+            var deduplicatedLauncher = new VsCodeLauncher(
+                new TestExecutableStore(new string[0]),
+                delegate(string path) { checkedPaths.Add(path); return false; },
+                delegate(string path) { return false; },
+                delegate(ProcessStartInfo start) { return true; },
+                localApplicationData, programFiles, programFiles);
+            deduplicatedLauncher.Discover();
+            Assert(checkedPaths.Count == checkedPaths.Distinct(
+                StringComparer.OrdinalIgnoreCase).Count(),
+                "Duplicate installation roots caused duplicate discovery checks.");
         }
 
         private static void TestTabReorder()

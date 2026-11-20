@@ -90,7 +90,9 @@ cancels the gesture without changing the order.
 
 The blank-bar launch menu reports detected Visual Studio Code and Visual Studio
 Code Insiders installations in that order, followed by configured custom or
-portable executables. Every edition provides **New Window** and **Open Folder...**.
+portable executables. Standard per-user installations are discovered under
+`%LOCALAPPDATA%\Programs`, with the legacy current-user and Program Files roots
+retained as fallbacks. Every edition provides **New Window** and **Open Folder...**.
 Launching invokes the executable directly with an explicit `--new-window`
 argument; Code Window Tabs does not use a shell command or assume that a successful
 start identifies a new window. Normal window discovery owns later enrollment.

@@ -95,7 +95,7 @@ namespace CodeWindowTabs
             this.fileExists = fileExists;
             this.directoryExists = directoryExists;
             this.startProcess = startProcess;
-            installRoots = new[] { localApplicationData, programFiles, programFilesX86 };
+            installRoots = BuildInstallRoots(localApplicationData, programFiles, programFilesX86);
             LoadCustomPaths();
         }
 
@@ -339,6 +339,48 @@ namespace CodeWindowTabs
             {
                 return false;
             }
+        }
+
+        private static string[] BuildInstallRoots(string localApplicationData,
+            string programFiles, string programFilesX86)
+        {
+            var roots = new List<string>();
+            var knownRoots = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            if (!String.IsNullOrWhiteSpace(localApplicationData))
+            {
+                try
+                {
+                    AddInstallRoot(roots, knownRoots,
+                        Path.Combine(localApplicationData, "Programs"));
+                }
+                catch (Exception)
+                {
+                }
+            }
+            AddInstallRoot(roots, knownRoots, localApplicationData);
+            AddInstallRoot(roots, knownRoots, programFiles);
+            AddInstallRoot(roots, knownRoots, programFilesX86);
+            return roots.ToArray();
+        }
+
+        private static void AddInstallRoot(List<string> roots, HashSet<string> knownRoots,
+            string root)
+        {
+            if (String.IsNullOrWhiteSpace(root)) return;
+            string normalized;
+            try
+            {
+                normalized = Path.GetFullPath(root);
+                string pathRoot = Path.GetPathRoot(normalized);
+                if (!String.Equals(normalized, pathRoot, StringComparison.OrdinalIgnoreCase))
+                    normalized = normalized.TrimEnd(Path.DirectorySeparatorChar,
+                        Path.AltDirectorySeparatorChar);
+            }
+            catch (Exception)
+            {
+                return;
+            }
+            if (knownRoots.Add(normalized)) roots.Add(normalized);
         }
 
         private void LoadCustomPaths()
