@@ -107,6 +107,7 @@ namespace CodeWindowTabs
             menu.Items.Add(release);
             menu.Items.Add("Include released windows again", null, delegate { group.AllowReleased(); UpdateGroup(true); });
             menu.Items.Add(new ToolStripSeparator());
+            menu.Items.Add(new ToolStripMenuItem("Code Window Tabs " + Application.ProductVersion) { Enabled = false });
             menu.Items.Add("Exit and release all windows", null, delegate { Close(); });
             menu.Opening += delegate
             {
@@ -115,7 +116,7 @@ namespace CodeWindowTabs
             };
 
             tray.Icon = SystemIcons.Application;
-            tray.Text = Text;
+            tray.Text = Text + " " + Application.ProductVersion;
             tray.ContextMenuStrip = menu;
             tray.DoubleClick += delegate { if (group.Active == null) Show(); else group.Select(group.Active, false, true); PositionStrip(); };
             tray.Visible = true;

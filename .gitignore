@@ -1,0 +1,66 @@
+# Build and distribution output
+artifacts/
+[Bb]in/
+[Oo]bj/
+[Bb]uild/
+[Dd]ebug/
+[Rr]elease/
+x64/
+x86/
+packages/
+*.exe
+*.dll
+*.pdb
+*.obj
+*.lib
+*.exp
+*.ilk
+*.idb
+*.iobj
+*.ipdb
+*.pch
+*.tlog
+*.lastbuildstate
+*.recipe
+*.zip
+*.nupkg
+
+# Visual Studio and other IDE state
+.vs/
+.vscode/
+.idea/
+*.suo
+*.user
+*.userosscache
+*.sln.docstates
+*.VC.db
+*.VC.VC.opendb
+*.csproj.user
+
+# Test and local tooling state
+TestResults/
+[Cc]overage/
+*.coverage
+*.coveragexml
+*.trx
+*.log
+*.tmp
+*.temp
+*.cache
+
+# Local secrets (safe templates may be committed)
+.env
+.env.*
+!.env.example
+!.env.sample
+!.env.template
+
+# Windows and editor debris
+Thumbs.db
+ehthumbs.db
+Desktop.ini
+$RECYCLE.BIN/
+*.stackdump
+
+# macOS metadata that may arrive through shared repositories
+.DS_Store

@@ -1,0 +1,21 @@
+* text=auto
+
+# Keep this Windows-native project and its scripts stable across checkouts.
+*.cs       text eol=crlf
+*.cmd      text eol=crlf
+*.manifest text eol=crlf
+*.md       text eol=crlf
+*.yml      text eol=crlf
+*.yaml     text eol=crlf
+*.json     text eol=crlf
+*.xml      text eol=crlf
+
+# Build and release formats are binary.
+*.exe binary
+*.dll binary
+*.pdb binary
+*.ico binary
+*.png binary
+*.jpg binary
+*.jpeg binary
+*.zip binary
