@@ -79,6 +79,13 @@ and group minimization until **Include released windows again** is selected.
 Releasing an inactive tab leaves the active project unchanged; releasing the
 active project selects a remaining managed project.
 
+After a tab-bar action, keyboard focus returns to the active project only when
+the strip or one of its own menus still owns the foreground. This covers completed
+tab reorders, release menus, and picker cancellation or failure. A successful
+launch is handed off without a later focus override, and activating another
+application before the deferred focus check prevents the strip from stealing it
+back.
+
 Group dragging starts only from the dotted grip or blank strip background.
 Tab surfaces, the overflow control, and strip menus are excluded so a tab click
 or context-menu interaction cannot accidentally move the group.
@@ -180,12 +187,17 @@ Manual validation is still required before a public release for:
 
 - blank-strip group dragging while preserving clicks, menus, and overflow;
 - right-click release for active, inactive, and overflowed tabs without changing
-  editor focus merely by opening the menu;
+  editor focus merely by opening the menu; cancel the menu, release active and
+  inactive tabs, and switch to another application before dismissal to verify
+  focus is restored only when the strip still owns the foreground;
 - Stable, Insiders, and custom/portable **New Window** and **Open Folder**
   actions, including paths with spaces, existing-instance handoff, and missing,
-  moved, or denied executables;
+  moved, or denied executables; verify picker cancellation, launch failure, and
+  custom-picker completion return to the active project without overriding a
+  successful launch handoff or stealing focus after an application switch;
 - tab reordering for normal clicks, active and inactive tabs, cancellation, and
-  visible overflow boundaries;
+  visible overflow boundaries; after reorder completion, verify keyboard focus
+  returns to the active project unless another application gained foreground;
 - live stable VS Code and VS Code Insiders projects;
 - mixed-DPI and multi-monitor movement;
 - Snap and complex z-order combinations;

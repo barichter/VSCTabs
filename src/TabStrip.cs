@@ -148,12 +148,18 @@ namespace CodeWindowTabs
             releaseTab.Click += delegate
             {
                 Project project = tabMenuProject;
-                tabMenuProject = null;
                 if (project != null && group.Projects.Contains(project)) group.Release(project);
-                BeginInvoke(new Action(delegate { UpdateGroup(false); }));
+                tabMenu.Close();
             };
             tabMenu.Items.Add(releaseTab);
-            tabMenu.Closed += delegate { tabMenuProject = null; };
+            tabMenu.Closed += delegate
+            {
+                tabMenuProject = null;
+                if (tabs.OverflowButton.DropDown.Visible)
+                    tabs.OverflowButton.DropDown.Close();
+                BeginInvoke(new Action(delegate { UpdateGroup(false); }));
+                RestoreProjectFocusIfOwned();
+            };
 
             tray.Icon = SystemIcons.Application;
             tray.Text = Text + " " + Application.ProductVersion;
@@ -196,7 +202,7 @@ namespace CodeWindowTabs
             Control source = dragCapture;
             dragCapture = null;
             if (source != null && source.Capture) source.Capture = false;
-            if (restoreFocus && hadPointer && Native.GetForegroundWindow() == Handle) FocusProject();
+            if (restoreFocus && hadPointer) RestoreProjectFocusIfOwned();
         }
 
         private void CancelLostCapture(Control source)
@@ -255,6 +261,7 @@ namespace CodeWindowTabs
             {
                 suppressNextTabClick = false;
                 UpdateGroup(false);
+                RestoreProjectFocusIfOwned();
             }));
         }
 
@@ -341,7 +348,10 @@ namespace CodeWindowTabs
                 {
                     string error;
                     if (!launcher.TryLaunchNewWindow(selected, out error))
+                    {
                         ShowRuntimeWarning(error);
+                        RestoreProjectFocusIfOwned();
+                    }
                 });
                 item.DropDownItems.Add("Open Folder...", null, delegate
                 {
@@ -361,10 +371,14 @@ namespace CodeWindowTabs
             {
                 dialog.Description = "Choose a folder to open in " + edition.DisplayName;
                 dialog.ShowNewFolderButton = true;
-                if (dialog.ShowDialog(this) != DialogResult.OK) return;
-                string error;
-                if (!launcher.TryLaunchFolder(edition, dialog.SelectedPath, out error))
-                    ShowRuntimeWarning(error);
+                bool launched = false;
+                if (dialog.ShowDialog(this) == DialogResult.OK)
+                {
+                    string error;
+                    launched = launcher.TryLaunchFolder(edition, dialog.SelectedPath, out error);
+                    if (!launched) ShowRuntimeWarning(error);
+                }
+                if (!launched) RestoreProjectFocusIfOwned();
             }
         }
 
@@ -376,12 +390,53 @@ namespace CodeWindowTabs
                 dialog.Filter = "Windows executables (*.exe)|*.exe";
                 dialog.CheckFileExists = true;
                 dialog.Multiselect = false;
-                if (dialog.ShowDialog(this) != DialogResult.OK) return;
-                VsCodeEdition edition;
-                string error;
-                if (!launcher.TryAddCustom(dialog.FileName, out edition, out error))
-                    ShowRuntimeWarning(error);
+                if (dialog.ShowDialog(this) == DialogResult.OK)
+                {
+                    VsCodeEdition edition;
+                    string error;
+                    if (!launcher.TryAddCustom(dialog.FileName, out edition, out error))
+                        ShowRuntimeWarning(error);
+                }
+                RestoreProjectFocusIfOwned();
             }
+        }
+
+        private void RestoreProjectFocusIfOwned()
+        {
+            if (closing || !IsHandleCreated) return;
+            try
+            {
+                BeginInvoke(new Action(delegate
+                {
+                    if (!closing && IsHandleCreated && StripOwnsForeground()) FocusProject();
+                }));
+            }
+            catch (InvalidOperationException)
+            {
+            }
+        }
+
+        private bool StripOwnsForeground()
+        {
+            IntPtr foreground = Native.GetForegroundWindow();
+            return foreground == Handle ||
+                IsForegroundMenu(menu, foreground) ||
+                IsForegroundMenu(tabMenu, foreground) ||
+                IsForegroundMenu(launchMenu, foreground) ||
+                IsForegroundMenu(tabs.OverflowButton.DropDown, foreground);
+        }
+
+        private static bool IsForegroundMenu(ToolStripDropDown menu, IntPtr foreground)
+        {
+            if (menu == null) return false;
+            if (menu.IsHandleCreated && menu.Handle == foreground) return true;
+            foreach (ToolStripItem item in menu.Items)
+            {
+                var menuItem = item as ToolStripMenuItem;
+                if (menuItem != null && IsForegroundMenu(menuItem.DropDown, foreground))
+                    return true;
+            }
+            return false;
         }
 
         private static void ClearMenuItems(ContextMenuStrip strip)
@@ -451,9 +506,8 @@ namespace CodeWindowTabs
                         // Wait for ToolStrip to finish dispatching this click before replacing its items.
                         BeginInvoke(new Action(delegate
                         {
-                            if (group.Active == project && Native.GetForegroundWindow() == Handle)
-                                FocusProject();
                             UpdateGroup(false);
+                            if (group.Active == project) RestoreProjectFocusIfOwned();
                         }));
                     };
                     tab.MouseUp += delegate(object sender, MouseEventArgs e)
