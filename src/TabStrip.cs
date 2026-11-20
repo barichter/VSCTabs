@@ -25,8 +25,13 @@ namespace CodeWindowTabs
         private readonly ToolStripMenuItem releaseTab = new ToolStripMenuItem("Release this window");
         private readonly Font tabFont = new Font("Segoe UI", 9F);
         private readonly DragGesture groupDrag = new DragGesture(4);
+        private readonly DragGesture tabDrag = new DragGesture(4);
         private Control dragCapture;
         private Project tabMenuProject;
+        private Project tabDragProject;
+        private int tabDragFinalIndex = -1;
+        private int tabDropMarkerX = -1;
+        private bool suppressNextTabClick;
         private bool closing;
         private bool stackWarningShown;
         private int ticks;
@@ -86,14 +91,30 @@ namespace CodeWindowTabs
             {
                 BeginGroupDrag(tabs, e, IsBlankStrip(e.Location));
             };
-            tabs.MouseMove += delegate { MoveGroupDrag(); };
+            tabs.MouseMove += delegate(object sender, MouseEventArgs e)
+            {
+                if (tabDrag.PointerPending) MoveTabDrag(e.Location);
+                else MoveGroupDrag();
+            };
             tabs.MouseUp += delegate(object sender, MouseEventArgs e)
             {
+                if (tabDrag.PointerPending) EndTabDrag();
                 EndGroupDrag(true);
                 if (e.Button == MouseButtons.Right && IsBlankStrip(e.Location))
                     ShowLaunchMenu();
             };
-            tabs.MouseCaptureChanged += delegate { CancelLostCapture(tabs); };
+            tabs.MouseCaptureChanged += delegate
+            {
+                CancelLostCapture(tabs);
+                if (!tabs.Capture) CancelTabDrag();
+            };
+            tabs.Paint += delegate(object sender, PaintEventArgs e)
+            {
+                if (tabDropMarkerX < 0) return;
+                using (var pen = new Pen(Color.FromArgb(95, 179, 255), 2))
+                    e.Graphics.DrawLine(pen, tabDropMarkerX, 3,
+                        tabDropMarkerX, tabs.ClientSize.Height - 3);
+            };
             menuButton.Text = "\u22ef";
             menuButton.AccessibleName = "Group menu";
             menuButton.Dock = DockStyle.Right;
@@ -191,6 +212,115 @@ namespace CodeWindowTabs
             return !tabs.OverflowButton.Visible || !tabs.OverflowButton.Bounds.Contains(location);
         }
 
+        private void BeginTabDrag(ToolStripButton tab, Project project, MouseEventArgs e)
+        {
+            ResetTabDrag();
+            if (tab.Placement != ToolStripItemPlacement.Main ||
+                !tabDrag.Begin(e.Button == MouseButtons.Left, project != null &&
+                    group.Projects.Contains(project), Cursor.Position, Point.Empty)) return;
+            tabDragProject = project;
+        }
+
+        private void MoveTabDrag(Point location)
+        {
+            bool wasDragging = tabDrag.Dragging;
+            if (!tabDrag.Move(Cursor.Position)) return;
+            if (!wasDragging) tabs.Capture = true;
+            int finalIndex;
+            int marker;
+            if (!TryTabDrop(location, out finalIndex, out marker))
+            {
+                tabDragFinalIndex = -1;
+                SetTabDropMarker(-1);
+                return;
+            }
+            tabDragFinalIndex = finalIndex;
+            SetTabDropMarker(marker);
+        }
+
+        private void EndTabDrag()
+        {
+            bool moved = tabDrag.Dragging;
+            Project project = tabDragProject;
+            int finalIndex = tabDragFinalIndex;
+            tabDrag.End();
+            if (tabs.Capture) tabs.Capture = false;
+            SetTabDropMarker(-1);
+            tabDragProject = null;
+            tabDragFinalIndex = -1;
+            if (!moved) return;
+            suppressNextTabClick = true;
+            if (project != null && finalIndex >= 0) group.Reorder(project, finalIndex);
+            BeginInvoke(new Action(delegate
+            {
+                suppressNextTabClick = false;
+                UpdateGroup(false);
+            }));
+        }
+
+        private void CancelTabDrag()
+        {
+            if (!tabDrag.PointerPending) return;
+            bool moved = tabDrag.Dragging;
+            tabDrag.Cancel();
+            tabDragProject = null;
+            tabDragFinalIndex = -1;
+            SetTabDropMarker(-1);
+            if (tabs.Capture) tabs.Capture = false;
+            if (moved)
+            {
+                suppressNextTabClick = true;
+                BeginInvoke(new Action(delegate { suppressNextTabClick = false; }));
+            }
+        }
+
+        private void ResetTabDrag()
+        {
+            tabDrag.Cancel();
+            tabDragProject = null;
+            tabDragFinalIndex = -1;
+            SetTabDropMarker(-1);
+        }
+
+        private bool TryTabDrop(Point location, out int finalIndex, out int marker)
+        {
+            finalIndex = -1;
+            marker = -1;
+            if (!tabs.ClientRectangle.Contains(location) || tabs.OverflowButton.Visible &&
+                tabs.OverflowButton.Bounds.Contains(location) || tabDragProject == null)
+                return false;
+            int sourceIndex = group.Projects.IndexOf(tabDragProject);
+            if (sourceIndex < 0) return false;
+
+            int insertionIndex = group.Projects.Count;
+            marker = tabs.ClientSize.Width - 2;
+            foreach (ToolStripButton button in tabs.Items.OfType<ToolStripButton>()
+                .Where(item => item.Placement == ToolStripItemPlacement.Main))
+            {
+                var project = button.Tag as Project;
+                int projectIndex = project == null ? -1 : group.Projects.IndexOf(project);
+                if (projectIndex < 0) continue;
+                if (location.X < button.Bounds.Left + button.Bounds.Width / 2)
+                {
+                    insertionIndex = projectIndex;
+                    marker = button.Bounds.Left;
+                    break;
+                }
+                insertionIndex = projectIndex + 1;
+                marker = button.Bounds.Right;
+            }
+            marker = Math.Max(1, Math.Min(tabs.ClientSize.Width - 2, marker));
+            return TabReorder.TryFinalIndex(group.Projects.Count, sourceIndex, insertionIndex,
+                out finalIndex);
+        }
+
+        private void SetTabDropMarker(int x)
+        {
+            if (tabDropMarkerX == x) return;
+            tabDropMarkerX = x;
+            tabs.Invalidate();
+        }
+
         private void ShowLaunchMenu()
         {
             ClearMenuItems(launchMenu);
@@ -267,7 +397,8 @@ namespace CodeWindowTabs
         private void UpdateGroup(bool scan)
         {
             if (closing || menu.Visible || tabMenu.Visible || launchMenu.Visible ||
-                tabs.OverflowButton.DropDown.Visible || groupDrag.Dragging) return;
+                tabs.OverflowButton.DropDown.Visible || groupDrag.Dragging ||
+                tabDrag.PointerPending) return;
             if (scan || group.Active != null && !group.Active.Alive) group.Scan(discover());
             else group.FollowForeground();
             group.Observe();
@@ -291,6 +422,7 @@ namespace CodeWindowTabs
             tabs.SuspendLayout();
             try
             {
+                ResetTabDrag();
                 while (tabs.Items.Count > 0) tabs.Items[0].Dispose();
                 if (group.Projects.Count == 0)
                     tabs.Items.Add(new ToolStripLabel("Open a VS Code window to start") { ForeColor = ForeColor });
@@ -307,8 +439,14 @@ namespace CodeWindowTabs
                     tab.Checked = project == group.Active;
                     tab.Margin = new Padding(1, 2, 1, 1);
                     tab.Padding = new Padding(8, 0, 8, 0);
+                    tab.Tag = project;
+                    tab.MouseDown += delegate(object sender, MouseEventArgs e)
+                    {
+                        BeginTabDrag(tab, project, e);
+                    };
                     tab.Click += delegate
                     {
+                        if (suppressNextTabClick) return;
                         group.Select(project, false, true);
                         // Wait for ToolStrip to finish dispatching this click before replacing its items.
                         BeginInvoke(new Action(delegate

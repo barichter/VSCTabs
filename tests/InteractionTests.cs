@@ -21,6 +21,7 @@ namespace CodeWindowTabs
             Run("drag gesture threshold, cancellation, and source exclusion", TestDragGesture);
             Run("tab release preserves active selection, exclusion, and failure warnings", TestTabRelease);
             Run("VS Code discovery, custom storage, arguments, and launch failures", TestVsCodeLauncher);
+            Run("tab reorder target calculation, identity, and cancellation", TestTabReorder);
             if (failures == 0) Console.WriteLine("All Code Window Tabs feature tests passed.");
             else Console.Error.WriteLine(failures + " feature test group(s) failed.");
             return failures == 0 ? 0 : 1;
@@ -290,6 +291,84 @@ namespace CodeWindowTabs
                 rejected.CustomExecutablePaths().Count == 0,
                 "A failed custom settings write was left in memory.");
             Assert(error != null, "A failed custom settings write did not report a reason.");
+        }
+
+        private static void TestTabReorder()
+        {
+            int finalIndex;
+            Assert(TabReorder.TryFinalIndex(3, 0, 3, out finalIndex) && finalIndex == 2,
+                "Dropping the first tab at the final boundary did not target the last slot.");
+            Assert(TabReorder.TryFinalIndex(3, 2, 0, out finalIndex) && finalIndex == 0,
+                "Dropping the last tab at the first boundary did not target the first slot.");
+            Assert(TabReorder.TryFinalIndex(3, 1, 1, out finalIndex) && finalIndex == 1,
+                "A middle-tab no-op drop did not retain its index.");
+            Assert(!TabReorder.TryFinalIndex(3, 1, 4, out finalIndex),
+                "An out-of-range drop boundary was accepted.");
+
+            Rectangle work = Screen.PrimaryScreen.WorkingArea;
+            TestWindow first = new TestWindow("Reorder A - Visual Studio Code",
+                new Rectangle(work.Left + 60, work.Top + 65, 540, 340));
+            TestWindow second = new TestWindow("Reorder B - Visual Studio Code",
+                new Rectangle(work.Left + 125, work.Top + 105, 570, 370));
+            TestWindow third = new TestWindow("Reorder C - Visual Studio Code",
+                new Rectangle(work.Left + 190, work.Top + 145, 600, 400));
+            try
+            {
+                Pump();
+                var handles = new List<IntPtr> { first.Handle, second.Handle, third.Handle };
+                var group = new ProjectGroup();
+                group.Scan(handles);
+                Project a = group.Projects[0];
+                Project b = group.Projects[1];
+                Project c = group.Projects[2];
+                group.Select(b, false, false);
+
+                var click = new DragGesture(4);
+                Assert(click.Begin(true, true, new Point(20, 20), Point.Empty) &&
+                    !click.Move(new Point(22, 21)) && click.End() && !click.Dragging,
+                    "A below-threshold tab press was not classified as a click.");
+                group.Select(c, false, false);
+                Assert(group.Active == c, "A normal tab click no longer selected its project.");
+                group.Select(b, false, false);
+
+                Assert(group.Reorder(a, 2) && group.Projects.SequenceEqual(new[] { b, c, a }),
+                    "The first tab could not be moved to the final position.");
+                Assert(group.Active == b, "First-to-last reorder changed the active project.");
+                Assert(group.Reorder(a, 0) && group.Projects.SequenceEqual(new[] { a, b, c }),
+                    "The last tab could not be moved to the first position.");
+                Assert(group.Active == b, "Last-to-first reorder changed the active project.");
+                Assert(group.Reorder(b, 2) && group.Projects.SequenceEqual(new[] { a, c, b }),
+                    "The middle tab could not be moved to the last position.");
+                Assert(group.Active == b, "Moving the active middle tab changed its identity.");
+                Assert(group.Reorder(b, 1) && group.Projects.SequenceEqual(new[] { a, b, c }),
+                    "The active tab could not be returned to the middle.");
+
+                Project[] beforeCancel = group.Projects.ToArray();
+                var gesture = new DragGesture(4);
+                Assert(gesture.Begin(true, true, new Point(10, 10), Point.Empty) &&
+                    gesture.Move(new Point(18, 10)),
+                    "The cancellation test gesture did not become active.");
+                gesture.Cancel();
+                Assert(group.Projects.SequenceEqual(beforeCancel),
+                    "A cancelled drag mutated managed tab order.");
+                Assert(!group.Reorder(a, -1) && group.Projects.SequenceEqual(beforeCancel),
+                    "An invalid/cancelled drop mutated managed tab order.");
+
+                Assert(group.Release(c), "The reorder test could not release an inactive project.");
+                Assert(group.Reorder(a, 1) && group.Projects.SequenceEqual(new[] { b, a }),
+                    "Managed tabs could not be reordered after a project release.");
+                group.Scan(handles);
+                Assert(!group.Projects.Contains(c) && group.Active == b,
+                    "Reordering or scanning changed the released-project exclusion.");
+                Assert(group.ReleaseAll().Count == 0, "Reordered native windows could not be restored.");
+            }
+            finally
+            {
+                first.Close();
+                second.Close();
+                third.Close();
+                Pump();
+            }
         }
 
         private static bool BoundsEqual(Rectangle first, Rectangle second, int tolerance)

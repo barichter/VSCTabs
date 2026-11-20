@@ -374,6 +374,17 @@ namespace CodeWindowTabs
 
         internal void AllowReleased() { excluded.Clear(); }
 
+        internal bool Reorder(Project project, int destination)
+        {
+            int source = project == null ? -1 : Projects.IndexOf(project);
+            if (source < 0 || destination < 0 || destination >= Projects.Count ||
+                source == destination) return false;
+            Projects.RemoveAt(source);
+            Projects.Insert(destination, project);
+            Changed = true;
+            return true;
+        }
+
         internal List<Project> ReleaseAll()
         {
             var failed = new List<Project>();

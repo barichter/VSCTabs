@@ -55,7 +55,7 @@ the run.
 
 | Action | How |
 | --- | --- |
-| Select a project | Click its tab. Keyboard input goes to that VS Code window. |
+| Select or reorder a project | Click a tab to select it. Drag a visible tab until the insertion line appears to reorder it; a short click without roughly 4 pixels of movement still selects normally. Keyboard input goes to that VS Code window. |
 | Move the group | Drag the dotted grip at the left of the tabs, drag blank space on the strip, or drag the VS Code title bar. A short click without roughly 4 pixels of movement does not start a drag. |
 | Resize | Resize the visible editor. Other projects use that size when selected. |
 | Maximize or restore | Double-click the grip, or use the menu at the right of the strip. |
@@ -82,6 +82,11 @@ active project selects a remaining managed project.
 Group dragging starts only from the dotted grip or blank strip background.
 Tab surfaces, the overflow control, and strip menus are excluded so a tab click
 or context-menu interaction cannot accidentally move the group.
+
+Tab reordering is limited to the managed strip order. It moves the tab around an
+insertion line, preserves the same active project and window state, and does not
+detach a window or create another group. Leaving the strip or losing capture
+cancels the gesture without changing the order.
 
 The blank-bar launch menu reports detected Visual Studio Code and Visual Studio
 Code Insiders installations in that order, followed by configured custom or
@@ -158,7 +163,8 @@ were run successfully on a Windows desktop after the root-layout refactor:
   warnings.
 - `test.cmd` passed the drag-threshold/cancellation/exclusion, inactive/active
   tab release, release exclusion and warning, launcher edition detection/dedup,
-  custom-path persistence, argument quoting, launch failure, group discovery,
+  custom-path persistence, argument quoting, launch failure, tab reorder first/
+  last/middle order and cancellation, group discovery,
   foreground following, switching,
   inactive minimization, release/reinclude, geometry, maximize/restore, drag,
   failed-placement rollback, warning deduplication, and release-all cases.
@@ -176,6 +182,8 @@ Manual validation is still required before a public release for:
 - Stable, Insiders, and custom/portable **New Window** and **Open Folder**
   actions, including paths with spaces, existing-instance handoff, and missing,
   moved, or denied executables;
+- tab reordering for normal clicks, active and inactive tabs, cancellation, and
+  visible overflow boundaries;
 - live stable VS Code and VS Code Insiders projects;
 - mixed-DPI and multi-monitor movement;
 - Snap and complex z-order combinations;
@@ -193,6 +201,8 @@ supplemental automation, not a substitute for that live desktop validation.
   processes with supported standard top-level windows.
 - Custom launch executables are limited to accessible Windows `.exe` files;
   applications with incompatible top-level window behavior may not be enrolled.
+- Drag reorder starts on tabs in the main strip; advanced reorder within an
+  overflow dropdown is not supported.
 - Does not elevate, group non-VS Code applications, or manage other sessions.
 - Display and window configurations outside the tested scope can still exhibit
   Win32 placement restrictions or focus timing differences.

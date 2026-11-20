@@ -64,4 +64,18 @@ namespace CodeWindowTabs
             offset = Point.Empty;
         }
     }
+
+    internal static class TabReorder
+    {
+        internal static bool TryFinalIndex(int count, int sourceIndex, int insertionIndex,
+            out int finalIndex)
+        {
+            finalIndex = -1;
+            if (count < 1 || sourceIndex < 0 || sourceIndex >= count ||
+                insertionIndex < 0 || insertionIndex > count) return false;
+            finalIndex = insertionIndex > sourceIndex ? insertionIndex - 1 : insertionIndex;
+            if (finalIndex >= count) finalIndex = count - 1;
+            return true;
+        }
+    }
 }

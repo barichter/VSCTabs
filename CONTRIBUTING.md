@@ -60,6 +60,11 @@ command), Stable/Insiders deduplication and order, quoted paths with spaces,
 custom `.exe` validation, current-user-only persistence, existing-instance
 handoff, and recoverable missing or denied-executable behavior.
 
+Tab interaction changes must keep click selection, tab-specific right-click, group
+drag, and overflow navigation distinct. Reorder tests should exercise first,
+middle, and last destinations, active identity, cancellation, and released
+projects without relying on a live VS Code window.
+
 ## Issues and pull requests
 
 For issues, include Windows and VS Code versions, whether VS Code Insiders is in
