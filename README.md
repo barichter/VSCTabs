@@ -186,6 +186,11 @@ auxiliary-window, or VS Code save-prompt behavior from this harness.
 Manual validation is still required before a public release for:
 
 - blank-strip group dragging while preserving clicks, menus, and overflow;
+- group-menu and overflow-dropdown cancellation and actions, including **Include
+  released windows again** and selecting an overflowed tab; after each close,
+  verify keyboard focus returns to the active editor only if the strip still owns
+  the foreground, including when another application is activated before or
+  during dismissal;
 - right-click release for active, inactive, and overflowed tabs without changing
   editor focus merely by opening the menu; cancel the menu, release active and
   inactive tabs, and switch to another application before dismissal to verify

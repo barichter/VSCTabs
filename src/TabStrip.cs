@@ -142,6 +142,8 @@ namespace CodeWindowTabs
                 maximize.Text = group.Maximized ? "Restore group size" : "Maximize group";
                 maximize.Enabled = release.Enabled = group.Active != null;
             };
+            menu.Closed += delegate { RestoreProjectFocusIfOwned(); };
+            tabs.OverflowButton.DropDown.Closed += delegate { RestoreProjectFocusIfOwned(); };
             releaseTab.Click += delegate
             {
                 Project project = tabMenuProject;
