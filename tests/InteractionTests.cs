@@ -4,6 +4,8 @@ using System.Diagnostics;
 using System.Drawing;
 using System.IO;
 using System.Linq;
+using System.Reflection;
+using System.Runtime.InteropServices;
 using System.Threading;
 using System.Windows.Forms;
 
@@ -22,6 +24,7 @@ namespace CodeWindowTabs
             Run("tab release preserves active selection, exclusion, and failure warnings", TestTabRelease);
             Run("VS Code discovery, custom storage, arguments, and launch failures", TestVsCodeLauncher);
             Run("tab reorder target calculation, identity, and cancellation", TestTabReorder);
+            Run("ToolStrip item and captured mouse routes drive tab reorder", TestTabDragEventRouting);
             if (failures == 0) Console.WriteLine("All Code Window Tabs feature tests passed.");
             else Console.Error.WriteLine(failures + " feature test group(s) failed.");
             return failures == 0 ? 0 : 1;
@@ -407,6 +410,145 @@ namespace CodeWindowTabs
                 Pump();
             }
         }
+
+        private static void TestTabDragEventRouting()
+        {
+            const int wmMouseMove = 0x0200;
+            const int wmLeftButtonDown = 0x0201;
+            const int wmLeftButtonUp = 0x0202;
+            const int mouseButtonLeft = 0x0001;
+            var launcher = new VsCodeLauncher(new TestExecutableStore(new string[0]),
+                delegate(string path) { return false; },
+                delegate(string path) { return false; },
+                delegate(ProcessStartInfo start) { return true; },
+                @"C:\Local AppData", @"C:\Program Files", @"C:\Program Files (x86)");
+            var strip = new TabStrip(delegate { return new List<IntPtr>(); }, launcher);
+            Exception routingFailure = null;
+            try
+            {
+                var tabs = (ToolStrip)GetField(strip, "tabs");
+                var gesture = (DragGesture)GetField(strip, "tabDrag");
+                var button = new ToolStripButton("Routing tab");
+                int itemMoves = 0;
+                int itemUps = 0;
+                int selections = 0;
+                button.MouseMove += delegate { itemMoves++; };
+                button.MouseUp += delegate { itemUps++; };
+                button.Click += delegate
+                {
+                    if (!(bool)GetField(strip, "suppressNextTabClick")) selections++;
+                };
+                tabs.Items.Add(button);
+                strip.Shown += delegate
+                {
+                    try
+                    {
+                        tabs.PerformLayout();
+                        Point item = new Point(button.Bounds.Left + button.Bounds.Width / 2,
+                            button.Bounds.Top + button.Bounds.Height / 2);
+                        Assert(button.Bounds.Contains(item),
+                            "The event-routing test tab did not have a hittable item.");
+                        Point start = tabs.PointToScreen(item);
+                        Assert(gesture.Begin(true, true, start, Point.Empty),
+                            "The control-level routing test could not begin a tab gesture.");
+                        SendMessage(tabs.Handle, wmLeftButtonDown, (IntPtr)mouseButtonLeft,
+                            MouseLParam(item));
+                        SendMessage(tabs.Handle, wmMouseMove, (IntPtr)mouseButtonLeft,
+                            MouseLParam(new Point(item.X + 5, item.Y)));
+
+                        Assert(itemMoves == 1 && gesture.Dragging &&
+                            (bool)GetField(strip, "suppressNextTabClick"),
+                            "An item-level mouse move did not reach the tab drag route or suppress its click.");
+                        Assert(tabs.Capture,
+                            "Crossing the tab drag threshold did not capture subsequent messages.");
+                        SendMessage(tabs.Handle, wmLeftButtonUp, IntPtr.Zero,
+                            MouseLParam(new Point(item.X + 5, item.Y)));
+                        Assert(!gesture.PointerPending && !gesture.Dragging && itemUps == 1,
+                            "An item-level mouse up did not end the routed tab drag.");
+                        Assert(selections == 0,
+                            "The drag-up click selected a tab instead of being suppressed.");
+
+                        SetField(strip, "suppressNextTabClick", false);
+                        Assert(gesture.Begin(true, true, start, Point.Empty),
+                            "The captured-routing test could not begin a second tab gesture.");
+                        SendMessage(tabs.Handle, wmLeftButtonDown, (IntPtr)mouseButtonLeft,
+                            MouseLParam(item));
+                        SendMessage(tabs.Handle, wmMouseMove, (IntPtr)mouseButtonLeft,
+                            MouseLParam(new Point(item.X + 5, item.Y)));
+                        Assert(tabs.Capture,
+                            "The second tab drag was not captured for an outside movement test.");
+                        Point outside = new Point(tabs.ClientSize.Width + 40,
+                            tabs.ClientSize.Height + 40);
+                        SendMessage(tabs.Handle, wmMouseMove, (IntPtr)mouseButtonLeft,
+                            MouseLParam(outside));
+                        SendMessage(tabs.Handle, wmLeftButtonUp, IntPtr.Zero,
+                            MouseLParam(outside));
+                        Assert(!gesture.PointerPending && !gesture.Dragging && !tabs.Capture,
+                            "A captured mouse up outside the ToolStrip did not end the tab drag.");
+
+                        SetField(strip, "suppressNextTabClick", false);
+                        int beforeItemMoves = itemMoves;
+                        int beforeItemUps = itemUps;
+                        Assert(gesture.Begin(true, true, start, Point.Empty),
+                            "The click-routing test could not begin a third tab gesture.");
+                        SendMessage(tabs.Handle, wmLeftButtonDown, (IntPtr)mouseButtonLeft,
+                            MouseLParam(item));
+                        SendMessage(tabs.Handle, wmMouseMove, (IntPtr)mouseButtonLeft,
+                            MouseLParam(new Point(item.X + 2, item.Y)));
+                        Assert(!gesture.Dragging &&
+                            !(bool)GetField(strip, "suppressNextTabClick") &&
+                            itemMoves == beforeItemMoves + 1,
+                            "Below-threshold item movement started a drag or suppressed the click.");
+                        SendMessage(tabs.Handle, wmLeftButtonUp, IntPtr.Zero,
+                            MouseLParam(new Point(item.X + 2, item.Y)));
+                        Assert(itemUps == beforeItemUps + 1 && selections == 1,
+                            "A below-threshold tab click was not delivered normally.");
+                    }
+                    catch (Exception error)
+                    {
+                        routingFailure = error;
+                    }
+                    finally
+                    {
+                        strip.Close();
+                    }
+                };
+                Application.Run(strip);
+                if (routingFailure != null) throw routingFailure;
+            }
+            finally
+            {
+                strip.Dispose();
+                Pump();
+            }
+        }
+
+        private static object GetField(object target, string name)
+        {
+            FieldInfo field = target.GetType().GetField(name,
+                BindingFlags.Instance | BindingFlags.NonPublic);
+            Assert(field != null, "The event-routing test could not find field " + name + ".");
+            return field.GetValue(target);
+        }
+
+        private static void SetField(object target, string name, object value)
+        {
+            FieldInfo field = target.GetType().GetField(name,
+                BindingFlags.Instance | BindingFlags.NonPublic);
+            Assert(field != null, "The event-routing test could not set field " + name + ".");
+            field.SetValue(target, value);
+        }
+
+        private static IntPtr MouseLParam(Point location)
+        {
+            int x = location.X & 0xffff;
+            int y = location.Y & 0xffff;
+            return new IntPtr(x | (y << 16));
+        }
+
+        [DllImport("user32.dll", CharSet = CharSet.Auto)]
+        private static extern IntPtr SendMessage(IntPtr handle, int message,
+            IntPtr wParam, IntPtr lParam);
 
         private static bool BoundsEqual(Rectangle first, Rectangle second, int tolerance)
         {

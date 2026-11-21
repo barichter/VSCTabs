@@ -87,19 +87,16 @@ namespace CodeWindowTabs
             tabs.Renderer = new TabRenderer();
             tabs.Font = tabFont;
             tabs.TabStop = true;
+            var projectTabs = (ProjectTabs)tabs;
+            projectTabs.RawMouseMove = RouteStripMouseMove;
+            projectTabs.RawLeftButtonUp = RouteStripLeftButtonUp;
+            projectTabs.RawLeftButtonUpCompleted = CompleteStripLeftButtonUp;
             tabs.MouseDown += delegate(object sender, MouseEventArgs e)
             {
                 BeginGroupDrag(tabs, e, IsBlankStrip(e.Location));
             };
-            tabs.MouseMove += delegate(object sender, MouseEventArgs e)
-            {
-                if (tabDrag.PointerPending) MoveTabDrag(e.Location);
-                else MoveGroupDrag();
-            };
             tabs.MouseUp += delegate(object sender, MouseEventArgs e)
             {
-                if (tabDrag.PointerPending) EndTabDrag();
-                EndGroupDrag(true);
                 if (e.Button == MouseButtons.Right && IsBlankStrip(e.Location))
                     ShowLaunchMenu();
             };
@@ -198,10 +195,15 @@ namespace CodeWindowTabs
 
         private void EndGroupDrag(bool restoreFocus)
         {
+            EndGroupDrag(restoreFocus, true);
+        }
+
+        private void EndGroupDrag(bool restoreFocus, bool releaseCapture)
+        {
             bool hadPointer = groupDrag.End();
             Control source = dragCapture;
             dragCapture = null;
-            if (source != null && source.Capture) source.Capture = false;
+            if (releaseCapture && source != null && source.Capture) source.Capture = false;
             if (restoreFocus && hadPointer) RestoreProjectFocusIfOwned();
         }
 
@@ -218,6 +220,23 @@ namespace CodeWindowTabs
             return !tabs.OverflowButton.Visible || !tabs.OverflowButton.Bounds.Contains(location);
         }
 
+        private void RouteStripMouseMove(Point location)
+        {
+            if (tabDrag.PointerPending) MoveTabDrag(location);
+            else MoveGroupDrag();
+        }
+
+        private void RouteStripLeftButtonUp(Point location)
+        {
+            if (tabDrag.PointerPending) EndTabDrag();
+            EndGroupDrag(true, false);
+        }
+
+        private void CompleteStripLeftButtonUp()
+        {
+            if (tabs.Capture) tabs.Capture = false;
+        }
+
         private void BeginTabDrag(ToolStripButton tab, Project project, MouseEventArgs e)
         {
             ResetTabDrag();
@@ -230,8 +249,12 @@ namespace CodeWindowTabs
         private void MoveTabDrag(Point location)
         {
             bool wasDragging = tabDrag.Dragging;
-            if (!tabDrag.Move(Cursor.Position)) return;
-            if (!wasDragging) tabs.Capture = true;
+            if (!tabDrag.Move(tabs.PointToScreen(location))) return;
+            if (!wasDragging)
+            {
+                suppressNextTabClick = true;
+                tabs.Capture = true;
+            }
             int finalIndex;
             int marker;
             if (!TryTabDrop(location, out finalIndex, out marker))
@@ -250,7 +273,6 @@ namespace CodeWindowTabs
             Project project = tabDragProject;
             int finalIndex = tabDragFinalIndex;
             tabDrag.End();
-            if (tabs.Capture) tabs.Capture = false;
             SetTabDropMarker(-1);
             tabDragProject = null;
             tabDragFinalIndex = -1;
@@ -501,7 +523,11 @@ namespace CodeWindowTabs
                     };
                     tab.Click += delegate
                     {
-                        if (suppressNextTabClick) return;
+                        if (suppressNextTabClick)
+                        {
+                            suppressNextTabClick = false;
+                            return;
+                        }
                         group.Select(project, false, true);
                         // Wait for ToolStrip to finish dispatching this click before replacing its items.
                         BeginInvoke(new Action(delegate
@@ -595,8 +621,24 @@ namespace CodeWindowTabs
 
         private sealed class ProjectTabs : ToolStrip
         {
+            internal Action<Point> RawMouseMove;
+            internal Action<Point> RawLeftButtonUp;
+            internal Action RawLeftButtonUpCompleted;
+
             protected override void WndProc(ref Message message)
             {
+                bool completingLeftButtonUp = false;
+                if (message.Msg == 0x200) // WM_MOUSEMOVE
+                {
+                    if (RawMouseMove != null)
+                        RawMouseMove(MessageLocation(message));
+                }
+                else if (message.Msg == 0x202) // WM_LBUTTONUP
+                {
+                    if (RawLeftButtonUp != null)
+                        RawLeftButtonUp(MessageLocation(message));
+                    completingLeftButtonUp = true;
+                }
                 // Activate the strip and deliver the first click even while the editor has focus.
                 if (message.Msg == 0x21) // WM_MOUSEACTIVATE
                 {
@@ -606,6 +648,14 @@ namespace CodeWindowTabs
                     return;
                 }
                 base.WndProc(ref message);
+                if (completingLeftButtonUp && RawLeftButtonUpCompleted != null)
+                    RawLeftButtonUpCompleted();
+            }
+
+            private static Point MessageLocation(Message message)
+            {
+                long value = message.LParam.ToInt64();
+                return new Point((short)(value & 0xffff), (short)((value >> 16) & 0xffff));
             }
         }
 
