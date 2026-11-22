@@ -22,6 +22,7 @@ namespace CodeWindowTabs
             Application.SetCompatibleTextRenderingDefault(false);
             Run("drag gesture threshold, cancellation, and source exclusion", TestDragGesture);
             Run("tab release preserves active selection, exclusion, and failure warnings", TestTabRelease);
+            Run("right-click tab menu releases the captured project", TestTabMenuRelease);
             Run("VS Code discovery, custom storage, arguments, and launch failures", TestVsCodeLauncher);
             Run("tab reorder target calculation, identity, and cancellation", TestTabReorder);
             Run("ToolStrip item and captured mouse routes drive tab reorder", TestTabDragEventRouting);
@@ -173,6 +174,73 @@ namespace CodeWindowTabs
                 window.Close();
                 Pump();
             }
+        }
+
+        private static void TestTabMenuRelease()
+        {
+            const int wmRightButtonDown = 0x0204;
+            const int wmRightButtonUp = 0x0205;
+            const int mouseButtonRight = 0x0002;
+            Rectangle work = Screen.PrimaryScreen.WorkingArea;
+            TestWindow first = new TestWindow("Menu release A - Visual Studio Code",
+                new Rectangle(work.Left + 60, work.Top + 60, 560, 350));
+            TestWindow second = new TestWindow("Menu release B - Visual Studio Code",
+                new Rectangle(work.Left + 140, work.Top + 105, 590, 380));
+            var launcher = new VsCodeLauncher(new TestExecutableStore(new string[0]),
+                delegate(string path) { return false; },
+                delegate(string path) { return false; },
+                delegate(ProcessStartInfo start) { return true; },
+                @"C:\Local AppData", @"C:\Program Files", @"C:\Program Files (x86)");
+            var handles = new List<IntPtr> { first.Handle, second.Handle };
+            var strip = new TabStrip(delegate { return handles; }, launcher);
+            try
+            {
+                strip.Show();
+                Pump();
+                var group = (ProjectGroup)GetField(strip, "group");
+                group.Scan(handles);
+                Invoke(strip, "RebuildTabs");
+                var tabs = (ToolStrip)GetField(strip, "tabs");
+                Project inactive = group.Projects[1];
+                ToolStripButton tab = tabs.Items.OfType<ToolStripButton>()
+                    .Single(item => object.ReferenceEquals(item.Tag, inactive));
+                Point location = new Point(tab.Bounds.Left + tab.Bounds.Width / 2,
+                    tab.Bounds.Top + tab.Bounds.Height / 2);
+
+                SendMessage(tabs.Handle, wmRightButtonDown, (IntPtr)mouseButtonRight,
+                    MouseLParam(location));
+                SendMessage(tabs.Handle, wmRightButtonUp, IntPtr.Zero,
+                    MouseLParam(location));
+                Assert(object.ReferenceEquals(ReleaseTag(strip), inactive),
+                    "Right-clicking a tab did not capture its project.");
+                var release = (ToolStripMenuItem)GetField(strip, "releaseTab");
+                Assert(release.Enabled, "The tab release command was disabled for a managed project.");
+                int clicks = 0;
+                release.Click += delegate { clicks++; };
+                release.PerformClick();
+                Pump();
+
+                Assert(clicks == 1, "The release menu item's Click event was not raised.");
+                Assert(!group.Projects.Contains(inactive) && group.Active != inactive,
+                    "The tab menu command did not release its captured project.");
+                Assert(!tabs.Items.OfType<ToolStripButton>().Any(
+                    item => object.ReferenceEquals(item.Tag, inactive)),
+                    "The released project remained visible in the tab strip.");
+            }
+            finally
+            {
+                strip.Close();
+                Pump();
+                strip.Dispose();
+                first.Close();
+                second.Close();
+                Pump();
+            }
+        }
+
+        private static object ReleaseTag(TabStrip strip)
+        {
+            return ((ToolStripMenuItem)GetField(strip, "releaseTab")).Tag;
         }
 
         private static void TestVsCodeLauncher()
@@ -529,6 +597,14 @@ namespace CodeWindowTabs
                 BindingFlags.Instance | BindingFlags.NonPublic);
             Assert(field != null, "The event-routing test could not find field " + name + ".");
             return field.GetValue(target);
+        }
+
+        private static void Invoke(object target, string name)
+        {
+            MethodInfo method = target.GetType().GetMethod(name,
+                BindingFlags.Instance | BindingFlags.NonPublic);
+            Assert(method != null, "The UI test could not find method " + name + ".");
+            method.Invoke(target, null);
         }
 
         private static void SetField(object target, string name, object value)

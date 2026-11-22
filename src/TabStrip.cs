@@ -27,7 +27,6 @@ namespace CodeWindowTabs
         private readonly DragGesture groupDrag = new DragGesture(4);
         private readonly DragGesture tabDrag = new DragGesture(4);
         private Control dragCapture;
-        private Project tabMenuProject;
         private Project tabDragProject;
         private int tabDragFinalIndex = -1;
         private int tabDropMarkerX = -1;
@@ -146,14 +145,14 @@ namespace CodeWindowTabs
             tabs.OverflowButton.DropDown.Closed += delegate { RestoreProjectFocusIfOwned(); };
             releaseTab.Click += delegate
             {
-                Project project = tabMenuProject;
+                Project project = releaseTab.Tag as Project;
                 if (project != null && group.Projects.Contains(project)) group.Release(project);
+                releaseTab.Tag = null;
                 tabMenu.Close();
             };
             tabMenu.Items.Add(releaseTab);
             tabMenu.Closed += delegate
             {
-                tabMenuProject = null;
                 if (tabs.OverflowButton.DropDown.Visible)
                     tabs.OverflowButton.DropDown.Close();
                 BeginInvoke(new Action(delegate { UpdateGroup(false); }));
@@ -541,7 +540,7 @@ namespace CodeWindowTabs
                     tab.MouseUp += delegate(object sender, MouseEventArgs e)
                     {
                         if (e.Button != MouseButtons.Right) return;
-                        tabMenuProject = project;
+                        releaseTab.Tag = project;
                         releaseTab.Enabled = project.Alive && group.Projects.Contains(project);
                         tabMenu.Show(Cursor.Position);
                     };
