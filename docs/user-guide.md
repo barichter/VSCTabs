@@ -28,7 +28,7 @@ New eligible windows normally appear in the strip within about one second.
 | Release one project | Right-click its tab and choose **Release this window**. The window becomes independent. |
 | Bring released projects back | Open the three-dot menu and choose **Include released windows again**. |
 | Exit the utility | Open the three-dot menu or tray menu and choose **Exit and release all windows**. |
-| Open this guide | Open the three-dot menu and choose **Help - user guide and troubleshooting**. |
+| Open Help | Open the three-dot menu and choose **Help - user guide and troubleshooting**. A built-in popup opens with controls and recovery tips. |
 
 The three-dot button contains actions for the whole group. Right-clicking a tab
 contains actions for that one project.
@@ -110,10 +110,10 @@ in supported locations are guaranteed to be discovered.
 
 ### Help does not open
 
-Opening Help uses your default browser and requires normal access to GitHub. If
-the browser cannot open the guide, retry after checking the network and your
-browser association for web links. The notification provides the direct address
-for manual copying.
+Help is built into Code Window Tabs and does not require a browser or network
+connection. If the popup appears behind another window, bring Code Window Tabs or
+VS Code forward and try again. If it still does not appear, exit the utility from
+the tray and relaunch it.
 
 ### Windows warns about an unknown publisher
 
@@ -128,5 +128,5 @@ reviewed source or run only a binary whose origin you trust.
 - Does not group other applications or windows owned by other users/sessions.
 - Windows focus, Snap, z-order, DPI scaling, and placement remain subject to
   Windows and VS Code behavior.
-- Opening Help is the app's only explicit network-related action; it launches a
-  browser page but does not send project or window data.
+- Help is contained in the executable and does not open the network or send
+  project and window data.

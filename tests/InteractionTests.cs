@@ -26,7 +26,7 @@ namespace CodeWindowTabs
             Run("VS Code discovery, custom storage, arguments, and launch failures", TestVsCodeLauncher);
             Run("tab reorder target calculation, identity, and cancellation", TestTabReorder);
             Run("ToolStrip item and captured mouse routes drive tab reorder", TestTabDragEventRouting);
-            Run("group menu Help item opens the described end-user guide", TestHelpMenu);
+            Run("group menu Help item opens the built-in end-user popup", TestHelpMenu);
             if (failures == 0) Console.WriteLine("All Code Window Tabs feature tests passed.");
             else Console.Error.WriteLine(failures + " feature test group(s) failed.");
             return failures == 0 ? 0 : 1;
@@ -594,30 +594,33 @@ namespace CodeWindowTabs
 
         private static void TestHelpMenu()
         {
-            string opened = null;
+            Form helpOwner = null;
             var launcher = new VsCodeLauncher(new TestExecutableStore(new string[0]),
                 delegate(string path) { return false; },
                 delegate(string path) { return false; },
                 delegate(ProcessStartInfo start) { return true; },
                 @"C:\Local AppData", @"C:\Program Files", @"C:\Program Files (x86)");
             var strip = new TabStrip(delegate { return new List<IntPtr>(); }, launcher,
-                delegate(string url) { opened = url; return true; });
+                delegate(Form owner) { helpOwner = owner; });
             try
             {
                 var menu = (ContextMenuStrip)GetField(strip, "menu");
                 ToolStripMenuItem help = menu.Items.OfType<ToolStripMenuItem>().Single(
                     item => item.Text.StartsWith("Help - ", StringComparison.Ordinal));
-                Assert(help.ToolTipText.IndexOf("end-user guide",
+                Assert(help.ToolTipText.IndexOf("built-in",
                     StringComparison.OrdinalIgnoreCase) >= 0,
-                    "The Help menu item did not describe the linked guide.");
+                    "The Help menu item did not describe the built-in guide.");
                 help.PerformClick();
-                Assert(opened == TabStrip.HelpUrl,
-                    "The Help menu item did not open the expected usage-guide URL.");
-                Assert(TabStrip.HelpUrl.IndexOf("/docs/user-guide.md",
-                    StringComparison.OrdinalIgnoreCase) >= 0,
-                    "The Help menu item does not target the end-user guide.");
-                Assert((bool)GetField(strip, "suppressGroupMenuFocusRestore"),
-                    "A successful Help launch did not prevent the menu from reclaiming focus.");
+                Assert(object.ReferenceEquals(helpOwner, strip),
+                    "The Help menu item did not open the popup for the tab strip.");
+                Assert(HelpDialog.UserGuideText.IndexOf("COMMON CONTROLS",
+                    StringComparison.Ordinal) >= 0 &&
+                    HelpDialog.UserGuideText.IndexOf("TROUBLESHOOTING",
+                        StringComparison.Ordinal) >= 0,
+                    "The Help popup omitted end-user controls or troubleshooting.");
+                using (var dialog = new HelpDialog())
+                    Assert(dialog.Text == "Code Window Tabs Help",
+                        "The built-in Help popup did not have an end-user title.");
             }
             finally
             {
