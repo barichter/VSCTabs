@@ -1,6 +1,5 @@
 using System;
 using System.Collections.Generic;
-using System.Diagnostics;
 using System.Drawing;
 using System.Linq;
 using System.Windows.Forms;
@@ -9,12 +8,10 @@ namespace CodeWindowTabs
 {
     internal sealed class TabStrip : Form
     {
-        internal const string HelpUrl =
-            "https://github.com/barichter/VSCTabs/blob/main/docs/user-guide.md";
         private readonly ProjectGroup group = new ProjectGroup();
         private readonly Func<List<IntPtr>> discover;
         private readonly VsCodeLauncher launcher;
-        private readonly Func<string, bool> openHelpLink;
+        private readonly Action<Form> showHelp;
         private readonly Timer timer = new Timer();
         private readonly ToolStrip tabs = new ProjectTabs();
         private readonly Label grip = new Label();
@@ -34,23 +31,22 @@ namespace CodeWindowTabs
         private Project tabDragProject;
         private int tabDragFinalIndex = -1;
         private int tabDropMarkerX = -1;
-        private bool suppressGroupMenuFocusRestore;
         private bool suppressNextTabClick;
         private bool closing;
         private bool stackWarningShown;
         private int ticks;
 
         internal TabStrip(Func<List<IntPtr>> discoverWindows, VsCodeLauncher vsCodeLauncher)
-            : this(discoverWindows, vsCodeLauncher, TryOpenHelpLink) { }
+            : this(discoverWindows, vsCodeLauncher, ShowHelpDialog) { }
 
         internal TabStrip(Func<List<IntPtr>> discoverWindows, VsCodeLauncher vsCodeLauncher,
-            Func<string, bool> helpLinkOpener)
+            Action<Form> helpDialog)
         {
             if (vsCodeLauncher == null) throw new ArgumentNullException("vsCodeLauncher");
-            if (helpLinkOpener == null) throw new ArgumentNullException("helpLinkOpener");
+            if (helpDialog == null) throw new ArgumentNullException("helpDialog");
             discover = discoverWindows;
             launcher = vsCodeLauncher;
-            openHelpLink = helpLinkOpener;
+            showHelp = helpDialog;
             launcher.Warning = ShowRuntimeWarning;
             group.Warning = ShowRuntimeWarning;
             group.Changed = true;
@@ -146,13 +142,11 @@ namespace CodeWindowTabs
             menu.Items.Add("Include released windows again", null, delegate { group.AllowReleased(); UpdateGroup(true); });
             menu.Items.Add(new ToolStripSeparator());
             var help = new ToolStripMenuItem("Help - user guide and troubleshooting");
-            help.ToolTipText = "Open the Code Window Tabs end-user guide in your default browser.";
+            help.ToolTipText = "Open the built-in Code Window Tabs end-user guide.";
             help.Click += delegate
             {
-                suppressGroupMenuFocusRestore = openHelpLink(HelpUrl);
-                if (!suppressGroupMenuFocusRestore)
-                    ShowRuntimeWarning("The Help guide could not be opened. Open " + HelpUrl +
-                        " in a browser.");
+                showHelp(this);
+                RestoreProjectFocusIfOwned();
             };
             menu.Items.Add(help);
             menu.Items.Add(new ToolStripSeparator());
@@ -163,13 +157,7 @@ namespace CodeWindowTabs
                 maximize.Text = group.Maximized ? "Restore group size" : "Maximize group";
                 maximize.Enabled = release.Enabled = group.Active != null;
             };
-            menu.Closed += delegate
-            {
-                if (suppressGroupMenuFocusRestore)
-                    suppressGroupMenuFocusRestore = false;
-                else
-                    RestoreProjectFocusIfOwned();
-            };
+            menu.Closed += delegate { RestoreProjectFocusIfOwned(); };
             tabs.OverflowButton.DropDown.Closed += delegate { RestoreProjectFocusIfOwned(); };
             releaseTab.Click += delegate
             {
@@ -199,25 +187,10 @@ namespace CodeWindowTabs
 
         protected override bool ShowWithoutActivation { get { return true; } }
 
-        private static bool TryOpenHelpLink(string url)
+        private static void ShowHelpDialog(Form owner)
         {
-            try
-            {
-                Process process = Process.Start(new ProcessStartInfo(url)
-                {
-                    UseShellExecute = true
-                });
-                if (process != null) process.Dispose();
-                return true;
-            }
-            catch (System.ComponentModel.Win32Exception)
-            {
-                return false;
-            }
-            catch (InvalidOperationException)
-            {
-                return false;
-            }
+            using (var dialog = new HelpDialog())
+                dialog.ShowDialog(owner);
         }
 
         private void BeginGroupDrag(Control source, MouseEventArgs e, bool eligibleSurface)
