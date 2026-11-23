@@ -26,7 +26,7 @@ namespace CodeWindowTabs
             Run("VS Code discovery, custom storage, arguments, and launch failures", TestVsCodeLauncher);
             Run("tab reorder target calculation, identity, and cancellation", TestTabReorder);
             Run("ToolStrip item and captured mouse routes drive tab reorder", TestTabDragEventRouting);
-            Run("group menu Help item opens the described usage guide", TestHelpMenu);
+            Run("group menu Help item opens the described end-user guide", TestHelpMenu);
             if (failures == 0) Console.WriteLine("All Code Window Tabs feature tests passed.");
             else Console.Error.WriteLine(failures + " feature test group(s) failed.");
             return failures == 0 ? 0 : 1;
@@ -607,12 +607,15 @@ namespace CodeWindowTabs
                 var menu = (ContextMenuStrip)GetField(strip, "menu");
                 ToolStripMenuItem help = menu.Items.OfType<ToolStripMenuItem>().Single(
                     item => item.Text.StartsWith("Help - ", StringComparison.Ordinal));
-                Assert(help.ToolTipText.IndexOf("usage guide",
+                Assert(help.ToolTipText.IndexOf("end-user guide",
                     StringComparison.OrdinalIgnoreCase) >= 0,
                     "The Help menu item did not describe the linked guide.");
                 help.PerformClick();
                 Assert(opened == TabStrip.HelpUrl,
                     "The Help menu item did not open the expected usage-guide URL.");
+                Assert(TabStrip.HelpUrl.IndexOf("/docs/user-guide.md",
+                    StringComparison.OrdinalIgnoreCase) >= 0,
+                    "The Help menu item does not target the end-user guide.");
                 Assert((bool)GetField(strip, "suppressGroupMenuFocusRestore"),
                     "A successful Help launch did not prevent the menu from reclaiming focus.");
             }

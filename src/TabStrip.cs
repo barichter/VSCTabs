@@ -10,7 +10,7 @@ namespace CodeWindowTabs
     internal sealed class TabStrip : Form
     {
         internal const string HelpUrl =
-            "https://github.com/barichter/VSCTabs/blob/main/README.md#controls";
+            "https://github.com/barichter/VSCTabs/blob/main/docs/user-guide.md";
         private readonly ProjectGroup group = new ProjectGroup();
         private readonly Func<List<IntPtr>> discover;
         private readonly VsCodeLauncher launcher;
@@ -145,8 +145,8 @@ namespace CodeWindowTabs
             menu.Items.Add(release);
             menu.Items.Add("Include released windows again", null, delegate { group.AllowReleased(); UpdateGroup(true); });
             menu.Items.Add(new ToolStripSeparator());
-            var help = new ToolStripMenuItem("Help - controls, troubleshooting, and limitations");
-            help.ToolTipText = "Open the Code Window Tabs usage guide in your default browser.";
+            var help = new ToolStripMenuItem("Help - user guide and troubleshooting");
+            help.ToolTipText = "Open the Code Window Tabs end-user guide in your default browser.";
             help.Click += delegate
             {
                 suppressGroupMenuFocusRestore = openHelpLink(HelpUrl);
