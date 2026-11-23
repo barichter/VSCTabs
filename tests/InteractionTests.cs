@@ -24,6 +24,7 @@ namespace CodeWindowTabs
             Run("tab release preserves active selection, exclusion, and failure warnings", TestTabRelease);
             Run("right-click tab menu releases the captured project", TestTabMenuRelease);
             Run("VS Code discovery, custom storage, arguments, and launch failures", TestVsCodeLauncher);
+            Run("window transitions retry and failed focus keeps the prior tab visible", TestAtomicTabSwitch);
             Run("tab reorder target calculation, identity, and cancellation", TestTabReorder);
             Run("ToolStrip item and captured mouse routes drive tab reorder", TestTabDragEventRouting);
             Run("group menu Help item opens the built-in end-user popup", TestHelpMenu);
@@ -400,6 +401,69 @@ namespace CodeWindowTabs
             Assert(checkedPaths.Count == checkedPaths.Distinct(
                 StringComparer.OrdinalIgnoreCase).Count(),
                 "Duplicate installation roots caused duplicate discovery checks.");
+        }
+
+        private static void TestAtomicTabSwitch()
+        {
+            int checks = 0;
+            Assert(Native.WaitForState(delegate
+            {
+                return ++checks == 3;
+            }, 4, 1), "A delayed window state transition was not retried.");
+            Assert(checks == 3, "The state retry completed at an unexpected attempt.");
+
+            Rectangle work = Screen.PrimaryScreen.WorkingArea;
+            TestWindow first = new TestWindow("Atomic focus A - Visual Studio Code",
+                new Rectangle(work.Left + 75, work.Top + 80, 560, 350));
+            TestWindow second = new TestWindow("Atomic focus B - Visual Studio Code",
+                new Rectangle(work.Left + 145, work.Top + 120, 590, 380));
+            try
+            {
+                Pump();
+                int warnings = 0;
+                var handles = new List<IntPtr> { first.Handle, second.Handle };
+                var group = new ProjectGroup(
+                    new Func<IntPtr, Rectangle, bool>(Native.Place),
+                    delegate(Project project)
+                    {
+                        return Native.TryRestorePlacement(project.Window,
+                            project.Original, project.OriginalBounds);
+                    },
+                    delegate(Project project)
+                    {
+                        return project.Window != second.Handle;
+                    });
+                group.Warning = delegate(string message)
+                {
+                    warnings++;
+                    Assert(message.IndexOf("previous", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                        message.IndexOf("focus", StringComparison.OrdinalIgnoreCase) >= 0,
+                        "The failed-focus warning did not explain the preserved previous state.");
+                };
+                group.Scan(handles);
+                Project firstProject = group.Projects.First(p => p.Window == first.Handle);
+                Project secondProject = group.Projects.First(p => p.Window == second.Handle);
+                group.Select(firstProject, false, false);
+                Rectangle validBody = group.Body;
+
+                group.Select(secondProject, false, true);
+                Assert(group.Active == firstProject && group.Body == validBody,
+                    "A failed foreground handoff committed the candidate project.");
+                Assert(!Native.IsIconic(first.Handle),
+                    "A failed foreground handoff minimized the previous active project.");
+                Assert(Native.IsIconic(second.Handle),
+                    "A failed foreground handoff did not restore the candidate's prior minimized state.");
+                Assert(warnings == 1,
+                    "A failed foreground handoff did not produce exactly one actionable warning.");
+                Assert(group.ReleaseAll().Count == 0,
+                    "Atomic focus rollback cleanup could not restore the windows.");
+            }
+            finally
+            {
+                first.Close();
+                second.Close();
+                Pump();
+            }
         }
 
         private static void TestTabReorder()
