@@ -407,6 +407,7 @@ namespace CodeWindowTabs
 
         private static void TestAtomicTabSwitch()
         {
+            const int settleMilliseconds = 10;
             int checks = 0;
             Assert(Native.WaitForState(delegate
             {
@@ -423,6 +424,8 @@ namespace CodeWindowTabs
             {
                 Pump();
                 int warnings = 0;
+                int focusAttempts = 0;
+                int tick = int.MinValue;
                 var handles = new List<IntPtr> { first.Handle, second.Handle };
                 var group = new ProjectGroup(
                     new Func<IntPtr, Rectangle, bool>(Native.Place),
@@ -433,8 +436,11 @@ namespace CodeWindowTabs
                     },
                     delegate(Project project)
                     {
+                        focusAttempts++;
                         return project.Window != second.Handle;
-                    });
+                    },
+                    delegate { return tick; },
+                    settleMilliseconds);
                 group.Warning = delegate(string message)
                 {
                     warnings++;
@@ -445,6 +451,28 @@ namespace CodeWindowTabs
                 group.Scan(handles);
                 Project firstProject = group.Projects.First(p => p.Window == first.Handle);
                 Project secondProject = group.Projects.First(p => p.Window == second.Handle);
+                group.Select(secondProject, false, false);
+                Assert(Native.TryRestore(first.Handle),
+                    "The negative-tick test could not surface the inactive project.");
+                group.FollowForeground(first.Handle);
+                Assert(group.Active == firstProject,
+                    "An unset settle guard blocked foreground following at a negative tick.");
+                group.Select(secondProject, false, false);
+
+                tick = int.MaxValue - 2;
+                group.Select(firstProject, false, true);
+                Assert(group.Active == firstProject && focusAttempts == 1,
+                    "The focused select did not commit through a successful focus handoff.");
+                Assert(Native.TryRestore(second.Handle),
+                    "The foreground-settle test could not surface the inactive project.");
+                tick = unchecked(tick + settleMilliseconds - 1);
+                group.FollowForeground(second.Handle);
+                Assert(group.Active == firstProject,
+                    "A transient foreground window reversed the just-selected project during settling.");
+                tick = unchecked(tick + 1);
+                group.FollowForeground(second.Handle);
+                Assert(group.Active == secondProject,
+                    "Foreground following did not resume after the settle guard expired.");
                 group.Select(firstProject, false, false);
                 Rectangle validBody = group.Body;
 
@@ -455,6 +483,8 @@ namespace CodeWindowTabs
                     "A failed foreground handoff minimized the previous active project.");
                 Assert(Native.IsIconic(second.Handle),
                     "A failed foreground handoff did not restore the candidate's prior minimized state.");
+                Assert(focusAttempts == 2,
+                    "A failed foreground handoff did not make exactly one additional focus attempt.");
                 Assert(warnings == 1,
                     "A failed foreground handoff did not produce exactly one actionable warning.");
                 Assert(group.ReleaseAll().Count == 0,
