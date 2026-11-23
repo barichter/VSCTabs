@@ -103,11 +103,16 @@ namespace CodeWindowTabs
 
         internal void Scan(IEnumerable<IntPtr> handles)
         {
+            Scan(handles, Native.GetForegroundWindow());
+        }
+
+        internal void Scan(IEnumerable<IntPtr> handles, IntPtr foreground)
+        {
+            int tickCount = monotonicTickCount();
             if (Projects.RemoveAll(p => !p.Alive) > 0) Changed = true;
             foreach (IntPtr key in excluded.Keys.ToArray())
                 if (!Native.IsWindow(key) || Native.Pid(key) != excluded[key]) excluded.Remove(key);
 
-            IntPtr foreground = Native.GetForegroundWindow();
             foreach (IntPtr h in handles)
             {
                 if (excluded.ContainsKey(h) || Projects.Any(p => p.Window == h) || Native.IsHungAppWindow(h)) continue;
@@ -134,12 +139,13 @@ namespace CodeWindowTabs
                 else { Body = Rectangle.Empty; Maximized = false; }
                 Changed = true;
             }
-            FollowForeground();
+            Project preservedForeground = FollowForeground(foreground, tickCount);
             foreach (var p in Projects)
             {
                 string title = Native.Title(p.Window);
                 if (p.Title != title) { p.Title = title; Changed = true; }
-                if (Active != null && p != Active && !Native.IsIconic(p.Window) &&
+                if (Active != null && p != Active && p != preservedForeground &&
+                    !Native.IsIconic(p.Window) &&
                     !Native.IsHungAppWindow(p.Window))
                     Minimize(p);
             }
@@ -152,14 +158,22 @@ namespace CodeWindowTabs
 
         internal void FollowForeground(IntPtr foreground)
         {
+            FollowForeground(foreground, monotonicTickCount());
+        }
+
+        private Project FollowForeground(IntPtr foreground, int tickCount)
+        {
             if (foregroundFollowSuppressed)
             {
-                uint elapsed = unchecked((uint)(monotonicTickCount() - foregroundFollowSuppressedAt));
-                if (elapsed < (uint)foregroundSettleMilliseconds) return;
+                uint elapsed = unchecked((uint)(tickCount - foregroundFollowSuppressedAt));
+                if (elapsed < (uint)foregroundSettleMilliseconds)
+                    return Projects.FirstOrDefault(w => w.Window == foreground &&
+                        w.Alive && !Native.IsIconic(w.Window));
                 foregroundFollowSuppressed = false;
             }
             var p = Projects.FirstOrDefault(w => w.Window == foreground && w.Alive && !Native.IsIconic(w.Window));
             if (p != null && p != Active) Select(p, false, false);
+            return null;
         }
 
         private void SuppressForegroundFollow()

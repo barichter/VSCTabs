@@ -24,7 +24,7 @@ namespace CodeWindowTabs
             Run("tab release preserves active selection, exclusion, and failure warnings", TestTabRelease);
             Run("right-click tab menu releases the captured project", TestTabMenuRelease);
             Run("VS Code discovery, custom storage, arguments, and launch failures", TestVsCodeLauncher);
-            Run("window transitions retry and failed focus keeps the prior tab visible", TestAtomicTabSwitch);
+            Run("window transitions retry, foreground settles, and failed focus rolls back", TestAtomicTabSwitch);
             Run("normal, maximized, and minimized windows restore before project selection",
                 TestRestoreTransitions);
             Run("tab reorder target calculation, identity, and cancellation", TestTabReorder);
@@ -420,13 +420,16 @@ namespace CodeWindowTabs
                 new Rectangle(work.Left + 75, work.Top + 80, 560, 350));
             TestWindow second = new TestWindow("Atomic focus B - Visual Studio Code",
                 new Rectangle(work.Left + 145, work.Top + 120, 590, 380));
+            TestWindow third = new TestWindow("Atomic focus C - Visual Studio Code",
+                new Rectangle(work.Left + 215, work.Top + 160, 540, 360));
             try
             {
                 Pump();
                 int warnings = 0;
                 int focusAttempts = 0;
+                int clockReads = 0;
                 int tick = int.MinValue;
-                var handles = new List<IntPtr> { first.Handle, second.Handle };
+                var handles = new List<IntPtr> { first.Handle, second.Handle, third.Handle };
                 var group = new ProjectGroup(
                     new Func<IntPtr, Rectangle, bool>(Native.Place),
                     delegate(Project project)
@@ -439,7 +442,7 @@ namespace CodeWindowTabs
                         focusAttempts++;
                         return project.Window != second.Handle;
                     },
-                    delegate { return tick; },
+                    delegate { clockReads++; return tick; },
                     settleMilliseconds);
                 group.Warning = delegate(string message)
                 {
@@ -448,7 +451,7 @@ namespace CodeWindowTabs
                         message.IndexOf("focus", StringComparison.OrdinalIgnoreCase) >= 0,
                         "The failed-focus warning did not explain the preserved previous state.");
                 };
-                group.Scan(handles);
+                group.Scan(handles, first.Handle);
                 Project firstProject = group.Projects.First(p => p.Window == first.Handle);
                 Project secondProject = group.Projects.First(p => p.Window == second.Handle);
                 group.Select(secondProject, false, false);
@@ -460,19 +463,33 @@ namespace CodeWindowTabs
                 group.Select(secondProject, false, false);
 
                 tick = int.MaxValue - 2;
+                int clockReadsBeforeFocusedSelect = clockReads;
                 group.Select(firstProject, false, true);
                 Assert(group.Active == firstProject && focusAttempts == 1,
                     "The focused select did not commit through a successful focus handoff.");
+                Assert(clockReads == clockReadsBeforeFocusedSelect + 1,
+                    "The successful focused select did not install exactly one settle guard.");
                 Assert(Native.TryRestore(second.Handle),
                     "The foreground-settle test could not surface the inactive project.");
+                Assert(Native.TryRestore(third.Handle),
+                    "The foreground-settle test could not surface the unrelated inactive project.");
                 tick = unchecked(tick + settleMilliseconds - 1);
-                group.FollowForeground(second.Handle);
+                int clockReadsBeforeScan = clockReads;
+                group.Scan(handles, second.Handle);
+                Assert(clockReads == clockReadsBeforeScan + 1,
+                    "The settle scan did not share one clock snapshot across foreground handling.");
                 Assert(group.Active == firstProject,
-                    "A transient foreground window reversed the just-selected project during settling.");
-                tick = unchecked(tick + 1);
+                    "Scanning a transient foreground window reversed the just-selected project during settling.");
+                Assert(!Native.IsIconic(second.Handle),
+                    "The settle scan minimized the managed foreground window it ignored.");
+                Assert(Native.IsIconic(third.Handle),
+                    "The settle scan failed to minimize an unrelated inactive project.");
+                tick = unchecked(tick + 2);
                 group.FollowForeground(second.Handle);
                 Assert(group.Active == secondProject,
                     "Foreground following did not resume after the settle guard expired.");
+                Assert(Native.IsIconic(first.Handle),
+                    "Foreground following did not minimize the prior active project after settling.");
                 group.Select(firstProject, false, false);
                 Rectangle validBody = group.Body;
 
@@ -494,6 +511,7 @@ namespace CodeWindowTabs
             {
                 first.Close();
                 second.Close();
+                third.Close();
                 Pump();
             }
         }
