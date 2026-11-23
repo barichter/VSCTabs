@@ -25,6 +25,8 @@ namespace CodeWindowTabs
             Run("right-click tab menu releases the captured project", TestTabMenuRelease);
             Run("VS Code discovery, custom storage, arguments, and launch failures", TestVsCodeLauncher);
             Run("window transitions retry and failed focus keeps the prior tab visible", TestAtomicTabSwitch);
+            Run("normal, maximized, and minimized windows restore before project selection",
+                TestRestoreTransitions);
             Run("tab reorder target calculation, identity, and cancellation", TestTabReorder);
             Run("ToolStrip item and captured mouse routes drive tab reorder", TestTabDragEventRouting);
             Run("group menu Help item opens the built-in end-user popup", TestHelpMenu);
@@ -464,6 +466,85 @@ namespace CodeWindowTabs
                 second.Close();
                 Pump();
             }
+        }
+
+        private static void TestRestoreTransitions()
+        {
+            Rectangle work = Screen.PrimaryScreen.WorkingArea;
+            TestWindow first = new TestWindow("Restore A - Visual Studio Code",
+                new Rectangle(work.Left + 65, work.Top + 75, 560, 350));
+            TestWindow second = new TestWindow("Restore B - Visual Studio Code",
+                new Rectangle(work.Left + 140, work.Top + 115, 590, 380));
+            try
+            {
+                Pump();
+                IntPtr secondHandle = second.Handle;
+
+                Assert(Native.TryRestore(secondHandle) &&
+                    !Native.IsIconic(secondHandle) && !Native.IsZoomed(secondHandle),
+                    "An already-normal window did not remain in normal state.");
+
+                second.WindowState = FormWindowState.Maximized;
+                Pump();
+                Assert(Native.WaitForState(delegate { return Native.IsZoomed(secondHandle); }, 12, 10),
+                    "The test window did not become maximized.");
+                Assert(Native.TryRestore(secondHandle) &&
+                    !Native.IsIconic(secondHandle) && !Native.IsZoomed(secondHandle),
+                    "A maximized window did not restore to normal state.");
+
+                second.WindowState = FormWindowState.Minimized;
+                Pump();
+                Assert(Native.WaitForState(delegate { return Native.IsIconic(secondHandle); }, 12, 10),
+                    "The normal test window did not become minimized.");
+                Assert(Native.TryRestore(secondHandle) &&
+                    !Native.IsIconic(secondHandle) && !Native.IsZoomed(secondHandle),
+                    "A minimized normal window did not restore to normal state.");
+
+                MinimizeMaximized(second);
+                Assert(Native.TryRestore(secondHandle) &&
+                    !Native.IsIconic(secondHandle) && !Native.IsZoomed(secondHandle),
+                    "A minimized maximized window did not reach normal state.");
+
+                MinimizeMaximized(second);
+                var group = new ProjectGroup();
+                group.Scan(new List<IntPtr> { first.Handle, secondHandle });
+                Project firstProject = group.Projects.First(p => p.Window == first.Handle);
+                Project secondProject = group.Projects.First(p => p.Window == secondHandle);
+                Assert((secondProject.Original.Flags & 2) != 0,
+                    "The regression setup did not retain the restore-to-maximized placement flag.");
+                group.Select(firstProject, false, false);
+
+                group.Select(secondProject, false, false);
+                Assert(group.Active == secondProject &&
+                    !Native.IsIconic(secondHandle) && !Native.IsZoomed(secondHandle),
+                    "Project selection did not restore a minimized maximized project to normal state.");
+                Assert(Native.IsIconic(first.Handle),
+                    "Project selection did not minimize the previous active project.");
+            }
+            finally
+            {
+                first.Close();
+                second.Close();
+                Pump();
+            }
+        }
+
+        private static void MinimizeMaximized(TestWindow window)
+        {
+            IntPtr handle = window.Handle;
+            window.WindowState = FormWindowState.Maximized;
+            Pump();
+            Assert(Native.WaitForState(delegate { return Native.IsZoomed(handle); }, 12, 10),
+                "The regression test window did not become maximized.");
+            window.WindowState = FormWindowState.Minimized;
+            Pump();
+            Assert(Native.WaitForState(delegate { return Native.IsIconic(handle); }, 12, 10),
+                "The regression test window did not become minimized after maximizing.");
+
+            Native.Placement placement;
+            Assert(Native.TryCapture(handle, out placement) && placement.Show == 2 &&
+                (placement.Flags & 2) != 0,
+                "The regression test did not produce a restore-to-maximized minimized placement.");
         }
 
         private static void TestTabReorder()

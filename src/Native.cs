@@ -150,11 +150,28 @@ namespace CodeWindowTabs
         internal static bool TryRestore(IntPtr window)
         {
             if (!IsWindow(window)) return false;
-            if (IsIconic(window) || IsZoomed(window)) ShowWindow(window, Restore);
-            return WaitForState(delegate
+
+            if (IsIconic(window))
             {
-                return IsWindow(window) && !IsIconic(window) && !IsZoomed(window);
-            }, 12, 10);
+                ShowWindow(window, Restore);
+                if (!WaitForState(delegate
+                {
+                    return IsWindow(window) && !IsIconic(window);
+                }, 12, 10))
+                    return false;
+            }
+
+            if (IsZoomed(window))
+            {
+                ShowWindow(window, Restore);
+                if (!WaitForState(delegate
+                {
+                    return IsWindow(window) && !IsIconic(window) && !IsZoomed(window);
+                }, 12, 10))
+                    return false;
+            }
+
+            return IsWindow(window) && !IsIconic(window) && !IsZoomed(window);
         }
 
         internal static bool TryFocus(IntPtr window)
