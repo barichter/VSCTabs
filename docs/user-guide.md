@@ -28,7 +28,7 @@ New eligible windows normally appear in the strip within about one second.
 | Release one project | Right-click its tab and choose **Release this window**. The window becomes independent. |
 | Bring released projects back | Open the three-dot menu and choose **Include released windows again**. |
 | Exit the utility | Open the three-dot menu or tray menu and choose **Exit and release all windows**. |
-| Open Help | Open the three-dot menu and choose **Help - user guide and troubleshooting**. A built-in popup opens with controls and recovery tips. |
+| Open Help | Open the three-dot menu and choose **Help - user guide and troubleshooting**. A built-in popup opens with controls and recovery tips and does not block tab switching. |
 
 The three-dot button contains actions for the whole group. Right-clicking a tab
 contains actions for that one project.

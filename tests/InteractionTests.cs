@@ -619,8 +619,19 @@ namespace CodeWindowTabs
                         StringComparison.Ordinal) >= 0,
                     "The Help popup omitted end-user controls or troubleshooting.");
                 using (var dialog = new HelpDialog())
+                {
                     Assert(dialog.Text == "Code Window Tabs Help",
                         "The built-in Help popup did not have an end-user title.");
+                    dialog.Show();
+                    Assert(!dialog.Modal && dialog.Visible,
+                        "The Help popup blocked access to the tab strip.");
+                    Button close = dialog.Controls.Find("helpCloseButton", true)
+                        .OfType<Button>().Single();
+                    close.PerformClick();
+                    Pump();
+                    Assert(!dialog.Visible || dialog.IsDisposed,
+                        "The Help popup Close button did not close the modeless window.");
+                }
             }
             finally
             {

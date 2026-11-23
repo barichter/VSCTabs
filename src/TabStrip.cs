@@ -28,22 +28,23 @@ namespace CodeWindowTabs
         private readonly DragGesture groupDrag = new DragGesture(4);
         private readonly DragGesture tabDrag = new DragGesture(4);
         private Control dragCapture;
+        private HelpDialog helpDialog;
         private Project tabDragProject;
         private int tabDragFinalIndex = -1;
         private int tabDropMarkerX = -1;
+        private bool suppressGroupMenuFocusRestore;
         private bool suppressNextTabClick;
         private bool closing;
         private bool stackWarningShown;
         private int ticks;
 
         internal TabStrip(Func<List<IntPtr>> discoverWindows, VsCodeLauncher vsCodeLauncher)
-            : this(discoverWindows, vsCodeLauncher, ShowHelpDialog) { }
+            : this(discoverWindows, vsCodeLauncher, null) { }
 
         internal TabStrip(Func<List<IntPtr>> discoverWindows, VsCodeLauncher vsCodeLauncher,
             Action<Form> helpDialog)
         {
             if (vsCodeLauncher == null) throw new ArgumentNullException("vsCodeLauncher");
-            if (helpDialog == null) throw new ArgumentNullException("helpDialog");
             discover = discoverWindows;
             launcher = vsCodeLauncher;
             showHelp = helpDialog;
@@ -145,8 +146,9 @@ namespace CodeWindowTabs
             help.ToolTipText = "Open the built-in Code Window Tabs end-user guide.";
             help.Click += delegate
             {
-                showHelp(this);
-                RestoreProjectFocusIfOwned();
+                suppressGroupMenuFocusRestore = true;
+                if (showHelp == null) ShowHelpDialog();
+                else showHelp(this);
             };
             menu.Items.Add(help);
             menu.Items.Add(new ToolStripSeparator());
@@ -157,7 +159,13 @@ namespace CodeWindowTabs
                 maximize.Text = group.Maximized ? "Restore group size" : "Maximize group";
                 maximize.Enabled = release.Enabled = group.Active != null;
             };
-            menu.Closed += delegate { RestoreProjectFocusIfOwned(); };
+            menu.Closed += delegate
+            {
+                if (suppressGroupMenuFocusRestore)
+                    suppressGroupMenuFocusRestore = false;
+                else
+                    RestoreProjectFocusIfOwned();
+            };
             tabs.OverflowButton.DropDown.Closed += delegate { RestoreProjectFocusIfOwned(); };
             releaseTab.Click += delegate
             {
@@ -187,10 +195,22 @@ namespace CodeWindowTabs
 
         protected override bool ShowWithoutActivation { get { return true; } }
 
-        private static void ShowHelpDialog(Form owner)
+        private void ShowHelpDialog()
         {
-            using (var dialog = new HelpDialog())
-                dialog.ShowDialog(owner);
+            if (helpDialog != null && !helpDialog.IsDisposed)
+            {
+                helpDialog.Activate();
+                return;
+            }
+
+            HelpDialog opened = new HelpDialog();
+            helpDialog = opened;
+            opened.FormClosed += delegate
+            {
+                if (helpDialog == opened) helpDialog = null;
+                RestoreProjectFocusIfOwned();
+            };
+            opened.Show(this);
         }
 
         private void BeginGroupDrag(Control source, MouseEventArgs e, bool eligibleSurface)
@@ -630,6 +650,7 @@ namespace CodeWindowTabs
         {
             if (disposing)
             {
+                if (helpDialog != null && !helpDialog.IsDisposed) helpDialog.Close();
                 timer.Dispose();
                 tray.Dispose();
                 menu.Dispose();
