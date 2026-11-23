@@ -46,6 +46,7 @@ namespace CodeWindowTabs
         private readonly Dictionary<IntPtr, int> excluded = new Dictionary<IntPtr, int>();
         private readonly Dictionary<string, string> warningStates = new Dictionary<string, string>();
         private readonly Func<IntPtr, Rectangle, bool> placeWindow;
+        private readonly Func<Project, bool> returnWindow;
         internal Action<string> Warning;
         internal Project Active { get; private set; }
         internal Rectangle Body { get; private set; }
@@ -56,9 +57,14 @@ namespace CodeWindowTabs
         internal ProjectGroup() : this(new Func<IntPtr, Rectangle, bool>(Native.Place)) { }
 
         internal ProjectGroup(Func<IntPtr, Rectangle, bool> place)
+            : this(place, ReturnWindow) { }
+
+        internal ProjectGroup(Func<IntPtr, Rectangle, bool> place, Func<Project, bool> restore)
         {
             if (place == null) throw new ArgumentNullException("place");
+            if (restore == null) throw new ArgumentNullException("restore");
             placeWindow = place;
+            returnWindow = restore;
         }
 
         internal int StripHeight
@@ -352,7 +358,7 @@ namespace CodeWindowTabs
             Projects.Remove(project);
             bool wasActive = project == Active;
             if (wasActive) Active = null;
-            bool restored = ReturnWindow(project);
+            bool restored = returnWindow(project);
             if (!restored)
                 ReportFailure(Operation("release-restore", project), "restore-failed",
                     "The project \"" + ProjectName(project) +
@@ -368,11 +374,22 @@ namespace CodeWindowTabs
 
         internal void AllowReleased() { excluded.Clear(); }
 
+        internal bool Reorder(Project project, int destination)
+        {
+            int source = project == null ? -1 : Projects.IndexOf(project);
+            if (source < 0 || destination < 0 || destination >= Projects.Count ||
+                source == destination) return false;
+            Projects.RemoveAt(source);
+            Projects.Insert(destination, project);
+            Changed = true;
+            return true;
+        }
+
         internal List<Project> ReleaseAll()
         {
             var failed = new List<Project>();
             foreach (var p in Projects.ToArray())
-                if (!ReturnWindow(p)) failed.Add(p);
+                if (!returnWindow(p)) failed.Add(p);
             Projects.Clear();
             Active = null;
             Body = Rectangle.Empty;

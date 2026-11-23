@@ -10,24 +10,37 @@ namespace CodeWindowTabs
     {
         private readonly ProjectGroup group = new ProjectGroup();
         private readonly Func<List<IntPtr>> discover;
+        private readonly VsCodeLauncher launcher;
         private readonly Timer timer = new Timer();
         private readonly ToolStrip tabs = new ProjectTabs();
         private readonly Label grip = new Label();
         private readonly Button menuButton = new Button();
         private readonly ContextMenuStrip menu = new ContextMenuStrip();
+        private readonly ContextMenuStrip tabMenu = new ContextMenuStrip();
+        private readonly ContextMenuStrip launchMenu = new ContextMenuStrip();
         private readonly NotifyIcon tray = new NotifyIcon();
         private readonly ToolTip tips = new ToolTip();
         private readonly ToolStripMenuItem maximize = new ToolStripMenuItem();
         private readonly ToolStripMenuItem release = new ToolStripMenuItem("Release selected window");
+        private readonly ToolStripMenuItem releaseTab = new ToolStripMenuItem("Release this window");
         private readonly Font tabFont = new Font("Segoe UI", 9F);
-        private Point? dragStart, dragOffset;
-        private bool dragging, closing;
+        private readonly DragGesture groupDrag = new DragGesture(4);
+        private readonly DragGesture tabDrag = new DragGesture(4);
+        private Control dragCapture;
+        private Project tabDragProject;
+        private int tabDragFinalIndex = -1;
+        private int tabDropMarkerX = -1;
+        private bool suppressNextTabClick;
+        private bool closing;
         private bool stackWarningShown;
         private int ticks;
 
-        internal TabStrip(Func<List<IntPtr>> discoverWindows)
+        internal TabStrip(Func<List<IntPtr>> discoverWindows, VsCodeLauncher vsCodeLauncher)
         {
+            if (vsCodeLauncher == null) throw new ArgumentNullException("vsCodeLauncher");
             discover = discoverWindows;
+            launcher = vsCodeLauncher;
+            launcher.Warning = ShowRuntimeWarning;
             group.Warning = ShowRuntimeWarning;
             group.Changed = true;
             Text = "Code Window Tabs";
@@ -50,30 +63,19 @@ namespace CodeWindowTabs
             tips.SetToolTip(grip, "Drag to move the group. Double-click to maximize or restore.");
             grip.MouseDown += delegate(object sender, MouseEventArgs e)
             {
-                if (e.Button != MouseButtons.Left) return;
-                if (e.Clicks == 2)
+                if (e.Button == MouseButtons.Left && e.Clicks == 2)
                 {
-                    EndDrag();
+                    EndGroupDrag(false);
                     group.ToggleMaximize();
                     PositionStrip();
                     FocusProject();
                     return;
                 }
-                dragStart = Cursor.Position;
-                dragOffset = new Point(Cursor.Position.X - Left, Cursor.Position.Y - Top);
-                grip.Capture = true;
+                BeginGroupDrag(grip, e, true);
             };
-            grip.MouseMove += delegate
-            {
-                if (!dragStart.HasValue || !dragOffset.HasValue || !grip.Capture) return;
-                var point = Cursor.Position;
-                if (!dragging && Math.Abs(point.X - dragStart.Value.X) + Math.Abs(point.Y - dragStart.Value.Y) < 4) return;
-                dragging = true;
-                if (group.Active == null) Location = new Point(point.X - dragOffset.Value.X, point.Y - dragOffset.Value.Y);
-                else { group.DragTo(point, dragOffset.Value); PositionStrip(); }
-            };
-            grip.MouseUp += delegate { EndDrag(); };
-            grip.MouseCaptureChanged += delegate { if (!grip.Capture) EndDrag(); };
+            grip.MouseMove += delegate { MoveGroupDrag(); };
+            grip.MouseUp += delegate { EndGroupDrag(true); };
+            grip.MouseCaptureChanged += delegate { CancelLostCapture(grip); };
 
             tabs.Dock = DockStyle.Fill;
             tabs.AutoSize = false;
@@ -84,6 +86,31 @@ namespace CodeWindowTabs
             tabs.Renderer = new TabRenderer();
             tabs.Font = tabFont;
             tabs.TabStop = true;
+            var projectTabs = (ProjectTabs)tabs;
+            projectTabs.RawMouseMove = RouteStripMouseMove;
+            projectTabs.RawLeftButtonUp = RouteStripLeftButtonUp;
+            projectTabs.RawLeftButtonUpCompleted = CompleteStripLeftButtonUp;
+            tabs.MouseDown += delegate(object sender, MouseEventArgs e)
+            {
+                BeginGroupDrag(tabs, e, IsBlankStrip(e.Location));
+            };
+            tabs.MouseUp += delegate(object sender, MouseEventArgs e)
+            {
+                if (e.Button == MouseButtons.Right && IsBlankStrip(e.Location))
+                    ShowLaunchMenu();
+            };
+            tabs.MouseCaptureChanged += delegate
+            {
+                CancelLostCapture(tabs);
+                if (!tabs.Capture) CancelTabDrag();
+            };
+            tabs.Paint += delegate(object sender, PaintEventArgs e)
+            {
+                if (tabDropMarkerX < 0) return;
+                using (var pen = new Pen(Color.FromArgb(95, 179, 255), 2))
+                    e.Graphics.DrawLine(pen, tabDropMarkerX, 3,
+                        tabDropMarkerX, tabs.ClientSize.Height - 3);
+            };
             menuButton.Text = "\u22ef";
             menuButton.AccessibleName = "Group menu";
             menuButton.Dock = DockStyle.Right;
@@ -114,6 +141,23 @@ namespace CodeWindowTabs
                 maximize.Text = group.Maximized ? "Restore group size" : "Maximize group";
                 maximize.Enabled = release.Enabled = group.Active != null;
             };
+            menu.Closed += delegate { RestoreProjectFocusIfOwned(); };
+            tabs.OverflowButton.DropDown.Closed += delegate { RestoreProjectFocusIfOwned(); };
+            releaseTab.Click += delegate
+            {
+                Project project = releaseTab.Tag as Project;
+                if (project != null && group.Projects.Contains(project)) group.Release(project);
+                releaseTab.Tag = null;
+                tabMenu.Close();
+            };
+            tabMenu.Items.Add(releaseTab);
+            tabMenu.Closed += delegate
+            {
+                if (tabs.OverflowButton.DropDown.Visible)
+                    tabs.OverflowButton.DropDown.Close();
+                BeginInvoke(new Action(delegate { UpdateGroup(false); }));
+                RestoreProjectFocusIfOwned();
+            };
 
             tray.Icon = SystemIcons.Application;
             tray.Text = Text + " " + Application.ProductVersion;
@@ -127,18 +171,312 @@ namespace CodeWindowTabs
 
         protected override bool ShowWithoutActivation { get { return true; } }
 
-        private void EndDrag()
+        private void BeginGroupDrag(Control source, MouseEventArgs e, bool eligibleSurface)
         {
-            bool hadPointer = dragStart.HasValue;
-            dragStart = dragOffset = null;
-            dragging = false;
-            if (grip.Capture) grip.Capture = false;
-            if (hadPointer && Native.GetForegroundWindow() == Handle) FocusProject();
+            Point point = Cursor.Position;
+            if (!groupDrag.Begin(e.Button == MouseButtons.Left, eligibleSurface, point,
+                new Point(point.X - Left, point.Y - Top))) return;
+            dragCapture = source;
+            source.Capture = true;
+        }
+
+        private void MoveGroupDrag()
+        {
+            if (dragCapture == null || !dragCapture.Capture) return;
+            Point point = Cursor.Position;
+            if (!groupDrag.Move(point)) return;
+            if (group.Active == null)
+                Location = new Point(point.X - groupDrag.Offset.X, point.Y - groupDrag.Offset.Y);
+            else
+            {
+                group.DragTo(point, groupDrag.Offset);
+                PositionStrip();
+            }
+        }
+
+        private void EndGroupDrag(bool restoreFocus)
+        {
+            EndGroupDrag(restoreFocus, true);
+        }
+
+        private void EndGroupDrag(bool restoreFocus, bool releaseCapture)
+        {
+            bool hadPointer = groupDrag.End();
+            Control source = dragCapture;
+            dragCapture = null;
+            if (releaseCapture && source != null && source.Capture) source.Capture = false;
+            if (restoreFocus && hadPointer) RestoreProjectFocusIfOwned();
+        }
+
+        private void CancelLostCapture(Control source)
+        {
+            if (source.Capture || dragCapture != source) return;
+            groupDrag.Cancel();
+            dragCapture = null;
+        }
+
+        private bool IsBlankStrip(Point location)
+        {
+            if (tabs.GetItemAt(location) != null) return false;
+            return !tabs.OverflowButton.Visible || !tabs.OverflowButton.Bounds.Contains(location);
+        }
+
+        private void RouteStripMouseMove(Point location)
+        {
+            if (tabDrag.PointerPending) MoveTabDrag(location);
+            else MoveGroupDrag();
+        }
+
+        private void RouteStripLeftButtonUp(Point location)
+        {
+            if (tabDrag.PointerPending) EndTabDrag();
+            EndGroupDrag(true, false);
+        }
+
+        private void CompleteStripLeftButtonUp()
+        {
+            if (tabs.Capture) tabs.Capture = false;
+        }
+
+        private void BeginTabDrag(ToolStripButton tab, Project project, MouseEventArgs e)
+        {
+            ResetTabDrag();
+            if (tab.Placement != ToolStripItemPlacement.Main ||
+                !tabDrag.Begin(e.Button == MouseButtons.Left, project != null &&
+                    group.Projects.Contains(project), Cursor.Position, Point.Empty)) return;
+            tabDragProject = project;
+        }
+
+        private void MoveTabDrag(Point location)
+        {
+            bool wasDragging = tabDrag.Dragging;
+            if (!tabDrag.Move(tabs.PointToScreen(location))) return;
+            if (!wasDragging)
+            {
+                suppressNextTabClick = true;
+                tabs.Capture = true;
+            }
+            int finalIndex;
+            int marker;
+            if (!TryTabDrop(location, out finalIndex, out marker))
+            {
+                tabDragFinalIndex = -1;
+                SetTabDropMarker(-1);
+                return;
+            }
+            tabDragFinalIndex = finalIndex;
+            SetTabDropMarker(marker);
+        }
+
+        private void EndTabDrag()
+        {
+            bool moved = tabDrag.Dragging;
+            Project project = tabDragProject;
+            int finalIndex = tabDragFinalIndex;
+            tabDrag.End();
+            SetTabDropMarker(-1);
+            tabDragProject = null;
+            tabDragFinalIndex = -1;
+            if (!moved) return;
+            suppressNextTabClick = true;
+            if (project != null && finalIndex >= 0) group.Reorder(project, finalIndex);
+            BeginInvoke(new Action(delegate
+            {
+                suppressNextTabClick = false;
+                UpdateGroup(false);
+                RestoreProjectFocusIfOwned();
+            }));
+        }
+
+        private void CancelTabDrag()
+        {
+            if (!tabDrag.PointerPending) return;
+            bool moved = tabDrag.Dragging;
+            tabDrag.Cancel();
+            tabDragProject = null;
+            tabDragFinalIndex = -1;
+            SetTabDropMarker(-1);
+            if (tabs.Capture) tabs.Capture = false;
+            if (moved)
+            {
+                suppressNextTabClick = true;
+                BeginInvoke(new Action(delegate { suppressNextTabClick = false; }));
+            }
+        }
+
+        private void ResetTabDrag()
+        {
+            tabDrag.Cancel();
+            tabDragProject = null;
+            tabDragFinalIndex = -1;
+            SetTabDropMarker(-1);
+        }
+
+        private bool TryTabDrop(Point location, out int finalIndex, out int marker)
+        {
+            finalIndex = -1;
+            marker = -1;
+            if (!tabs.ClientRectangle.Contains(location) || tabs.OverflowButton.Visible &&
+                tabs.OverflowButton.Bounds.Contains(location) || tabDragProject == null)
+                return false;
+            int sourceIndex = group.Projects.IndexOf(tabDragProject);
+            if (sourceIndex < 0) return false;
+
+            int insertionIndex = group.Projects.Count;
+            marker = tabs.ClientSize.Width - 2;
+            foreach (ToolStripButton button in tabs.Items.OfType<ToolStripButton>()
+                .Where(item => item.Placement == ToolStripItemPlacement.Main))
+            {
+                var project = button.Tag as Project;
+                int projectIndex = project == null ? -1 : group.Projects.IndexOf(project);
+                if (projectIndex < 0) continue;
+                if (location.X < button.Bounds.Left + button.Bounds.Width / 2)
+                {
+                    insertionIndex = projectIndex;
+                    marker = button.Bounds.Left;
+                    break;
+                }
+                insertionIndex = projectIndex + 1;
+                marker = button.Bounds.Right;
+            }
+            marker = Math.Max(1, Math.Min(tabs.ClientSize.Width - 2, marker));
+            return TabReorder.TryFinalIndex(group.Projects.Count, sourceIndex, insertionIndex,
+                out finalIndex);
+        }
+
+        private void SetTabDropMarker(int x)
+        {
+            if (tabDropMarkerX == x) return;
+            tabDropMarkerX = x;
+            tabs.Invalidate();
+        }
+
+        private void ShowLaunchMenu()
+        {
+            ClearMenuItems(launchMenu);
+            List<VsCodeEdition> editions = launcher.Discover();
+            if (editions.Count == 0)
+                launchMenu.Items.Add(new ToolStripMenuItem("No VS Code installation detected")
+                {
+                    Enabled = false
+                });
+            foreach (VsCodeEdition edition in editions)
+            {
+                VsCodeEdition selected = edition;
+                var item = new ToolStripMenuItem(selected.DisplayName)
+                {
+                    ToolTipText = selected.ExecutablePath
+                };
+                item.DropDownItems.Add("New Window", null, delegate
+                {
+                    string error;
+                    if (!launcher.TryLaunchNewWindow(selected, out error))
+                    {
+                        ShowRuntimeWarning(error);
+                        RestoreProjectFocusIfOwned();
+                    }
+                });
+                item.DropDownItems.Add("Open Folder...", null, delegate
+                {
+                    OpenFolder(selected);
+                });
+                launchMenu.Items.Add(item);
+            }
+            launchMenu.Items.Add(new ToolStripSeparator());
+            launchMenu.Items.Add("Choose custom VS Code executable...", null,
+                delegate { ChooseCustomExecutable(); });
+            launchMenu.Show(Cursor.Position);
+        }
+
+        private void OpenFolder(VsCodeEdition edition)
+        {
+            using (var dialog = new FolderBrowserDialog())
+            {
+                dialog.Description = "Choose a folder to open in " + edition.DisplayName;
+                dialog.ShowNewFolderButton = true;
+                bool launched = false;
+                if (dialog.ShowDialog(this) == DialogResult.OK)
+                {
+                    string error;
+                    launched = launcher.TryLaunchFolder(edition, dialog.SelectedPath, out error);
+                    if (!launched) ShowRuntimeWarning(error);
+                }
+                if (!launched) RestoreProjectFocusIfOwned();
+            }
+        }
+
+        private void ChooseCustomExecutable()
+        {
+            using (var dialog = new OpenFileDialog())
+            {
+                dialog.Title = "Choose a custom or portable VS Code executable";
+                dialog.Filter = "Windows executables (*.exe)|*.exe";
+                dialog.CheckFileExists = true;
+                dialog.Multiselect = false;
+                if (dialog.ShowDialog(this) == DialogResult.OK)
+                {
+                    VsCodeEdition edition;
+                    string error;
+                    if (!launcher.TryAddCustom(dialog.FileName, out edition, out error))
+                        ShowRuntimeWarning(error);
+                }
+                RestoreProjectFocusIfOwned();
+            }
+        }
+
+        private void RestoreProjectFocusIfOwned()
+        {
+            if (closing || !IsHandleCreated) return;
+            try
+            {
+                BeginInvoke(new Action(delegate
+                {
+                    if (!closing && IsHandleCreated && StripOwnsForeground()) FocusProject();
+                }));
+            }
+            catch (InvalidOperationException)
+            {
+            }
+        }
+
+        private bool StripOwnsForeground()
+        {
+            IntPtr foreground = Native.GetForegroundWindow();
+            return foreground == Handle ||
+                IsForegroundMenu(menu, foreground) ||
+                IsForegroundMenu(tabMenu, foreground) ||
+                IsForegroundMenu(launchMenu, foreground) ||
+                IsForegroundMenu(tabs.OverflowButton.DropDown, foreground);
+        }
+
+        private static bool IsForegroundMenu(ToolStripDropDown menu, IntPtr foreground)
+        {
+            if (menu == null) return false;
+            if (menu.IsHandleCreated && menu.Handle == foreground) return true;
+            foreach (ToolStripItem item in menu.Items)
+            {
+                var menuItem = item as ToolStripMenuItem;
+                if (menuItem != null && IsForegroundMenu(menuItem.DropDown, foreground))
+                    return true;
+            }
+            return false;
+        }
+
+        private static void ClearMenuItems(ContextMenuStrip strip)
+        {
+            while (strip.Items.Count > 0)
+            {
+                ToolStripItem item = strip.Items[0];
+                strip.Items.RemoveAt(0);
+                item.Dispose();
+            }
         }
 
         private void UpdateGroup(bool scan)
         {
-            if (closing || menu.Visible || tabs.OverflowButton.DropDown.Visible || dragging) return;
+            if (closing || menu.Visible || tabMenu.Visible || launchMenu.Visible ||
+                tabs.OverflowButton.DropDown.Visible || groupDrag.Dragging ||
+                tabDrag.PointerPending) return;
             if (scan || group.Active != null && !group.Active.Alive) group.Scan(discover());
             else group.FollowForeground();
             group.Observe();
@@ -162,6 +500,7 @@ namespace CodeWindowTabs
             tabs.SuspendLayout();
             try
             {
+                ResetTabDrag();
                 while (tabs.Items.Count > 0) tabs.Items[0].Dispose();
                 if (group.Projects.Count == 0)
                     tabs.Items.Add(new ToolStripLabel("Open a VS Code window to start") { ForeColor = ForeColor });
@@ -178,16 +517,32 @@ namespace CodeWindowTabs
                     tab.Checked = project == group.Active;
                     tab.Margin = new Padding(1, 2, 1, 1);
                     tab.Padding = new Padding(8, 0, 8, 0);
+                    tab.Tag = project;
+                    tab.MouseDown += delegate(object sender, MouseEventArgs e)
+                    {
+                        BeginTabDrag(tab, project, e);
+                    };
                     tab.Click += delegate
                     {
+                        if (suppressNextTabClick)
+                        {
+                            suppressNextTabClick = false;
+                            return;
+                        }
                         group.Select(project, false, true);
                         // Wait for ToolStrip to finish dispatching this click before replacing its items.
                         BeginInvoke(new Action(delegate
                         {
-                            if (group.Active == project && Native.GetForegroundWindow() == Handle)
-                                FocusProject();
                             UpdateGroup(false);
+                            if (group.Active == project) RestoreProjectFocusIfOwned();
                         }));
+                    };
+                    tab.MouseUp += delegate(object sender, MouseEventArgs e)
+                    {
+                        if (e.Button != MouseButtons.Right) return;
+                        releaseTab.Tag = project;
+                        releaseTab.Enabled = project.Alive && group.Projects.Contains(project);
+                        tabMenu.Show(Cursor.Position);
                     };
                     tabs.Items.Add(tab);
                 }
@@ -217,7 +572,7 @@ namespace CodeWindowTabs
             var desired = new Rectangle(body.X, body.Y - h, body.Width, h);
             if (Bounds != desired) Bounds = desired;
             if (!Visible) Show();
-            if (!grip.Capture && Native.GetForegroundWindow() != Handle)
+            if (dragCapture == null && Native.GetForegroundWindow() != Handle)
             {
                 if (Native.StackStrip(Handle, active.Window)) stackWarningShown = false;
                 else if (!stackWarningShown)
@@ -256,6 +611,9 @@ namespace CodeWindowTabs
                 timer.Dispose();
                 tray.Dispose();
                 menu.Dispose();
+                tabMenu.Dispose();
+                ClearMenuItems(launchMenu);
+                launchMenu.Dispose();
                 tips.Dispose();
             }
             base.Dispose(disposing);
@@ -264,15 +622,41 @@ namespace CodeWindowTabs
 
         private sealed class ProjectTabs : ToolStrip
         {
+            internal Action<Point> RawMouseMove;
+            internal Action<Point> RawLeftButtonUp;
+            internal Action RawLeftButtonUpCompleted;
+
             protected override void WndProc(ref Message message)
             {
+                bool completingLeftButtonUp = false;
+                if (message.Msg == 0x200) // WM_MOUSEMOVE
+                {
+                    if (RawMouseMove != null)
+                        RawMouseMove(MessageLocation(message));
+                }
+                else if (message.Msg == 0x202) // WM_LBUTTONUP
+                {
+                    if (RawLeftButtonUp != null)
+                        RawLeftButtonUp(MessageLocation(message));
+                    completingLeftButtonUp = true;
+                }
                 // Activate the strip and deliver the first click even while the editor has focus.
                 if (message.Msg == 0x21) // WM_MOUSEACTIVATE
                 {
-                    message.Result = (IntPtr)1; // MA_ACTIVATE
+                    int mouseMessage = (int)((message.LParam.ToInt64() >> 16) & 0xffff);
+                    // A tab context menu must not foreground the strip and obscure editor focus.
+                    message.Result = (IntPtr)(mouseMessage == 0x204 || mouseMessage == 0x206 ? 3 : 1);
                     return;
                 }
                 base.WndProc(ref message);
+                if (completingLeftButtonUp && RawLeftButtonUpCompleted != null)
+                    RawLeftButtonUpCompleted();
+            }
+
+            private static Point MessageLocation(Message message)
+            {
+                long value = message.LParam.ToInt64();
+                return new Point((short)(value & 0xffff), (short)((value >> 16) & 0xffff));
             }
         }
 

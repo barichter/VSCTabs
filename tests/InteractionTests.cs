@@ -1,0 +1,687 @@
+using System;
+using System.Collections.Generic;
+using System.Diagnostics;
+using System.Drawing;
+using System.IO;
+using System.Linq;
+using System.Reflection;
+using System.Runtime.InteropServices;
+using System.Threading;
+using System.Windows.Forms;
+
+namespace CodeWindowTabs
+{
+    internal static class InteractionTests
+    {
+        private static int failures;
+
+        [STAThread]
+        private static int Main()
+        {
+            Application.EnableVisualStyles();
+            Application.SetCompatibleTextRenderingDefault(false);
+            Run("drag gesture threshold, cancellation, and source exclusion", TestDragGesture);
+            Run("tab release preserves active selection, exclusion, and failure warnings", TestTabRelease);
+            Run("right-click tab menu releases the captured project", TestTabMenuRelease);
+            Run("VS Code discovery, custom storage, arguments, and launch failures", TestVsCodeLauncher);
+            Run("tab reorder target calculation, identity, and cancellation", TestTabReorder);
+            Run("ToolStrip item and captured mouse routes drive tab reorder", TestTabDragEventRouting);
+            if (failures == 0) Console.WriteLine("All Code Window Tabs feature tests passed.");
+            else Console.Error.WriteLine(failures + " feature test group(s) failed.");
+            return failures == 0 ? 0 : 1;
+        }
+
+        private static void Run(string name, Action test)
+        {
+            try
+            {
+                test();
+                Console.WriteLine("[PASS] " + name);
+            }
+            catch (Exception error)
+            {
+                failures++;
+                Console.Error.WriteLine("[FAIL] " + name);
+                Console.Error.WriteLine(error.ToString());
+            }
+        }
+
+        private static void TestDragGesture()
+        {
+            var gesture = new DragGesture(4);
+            Point start = new Point(100, 100);
+            Point offset = new Point(8, 3);
+
+            Assert(!gesture.Begin(false, true, start, offset),
+                "A non-primary mouse button began a drag gesture.");
+            Assert(!gesture.PointerPending && !gesture.Dragging,
+                "A right-click left gesture state pending.");
+            Assert(!gesture.Begin(true, false, start, offset),
+                "An excluded surface began a drag gesture.");
+
+            Assert(gesture.Begin(true, true, start, offset),
+                "A primary-button press on an eligible surface was ignored.");
+            Assert(!gesture.Move(new Point(102, 101)),
+                "The drag began below the movement threshold.");
+            Assert(!gesture.Dragging && gesture.PointerPending,
+                "A press below the threshold lost its pending state.");
+            Assert(gesture.Move(new Point(104, 100)),
+                "The drag did not begin at the movement threshold.");
+            Assert(gesture.Dragging && gesture.Offset == offset,
+                "The active drag did not retain its cursor offset.");
+            Assert(gesture.Move(new Point(112, 107)),
+                "An active drag stopped reporting movement.");
+
+            Assert(gesture.End(), "Ending an active drag did not report the captured press.");
+            Assert(!gesture.PointerPending && !gesture.Dragging,
+                "Ending a drag left gesture state active.");
+            Assert(!gesture.Move(new Point(120, 110)),
+                "A completed gesture continued receiving movement.");
+
+            Assert(gesture.Begin(true, true, start, offset),
+                "The gesture could not be reused after completion.");
+            Assert(gesture.Move(new Point(105, 100)), "The reused gesture did not enter drag state.");
+            gesture.Cancel();
+            Assert(!gesture.PointerPending && !gesture.Dragging && !gesture.Move(new Point(130, 100)),
+                "Cancelling did not clear the drag state.");
+
+            Assert(gesture.Begin(true, true, start, offset),
+                "The gesture could not be reused after cancellation.");
+            Assert(!gesture.Move(new Point(101, 102)), "A click moved beyond the intended click tolerance.");
+            Assert(gesture.End() && !gesture.Dragging,
+                "A below-threshold click did not end cleanly without dragging.");
+        }
+
+        private static void TestTabRelease()
+        {
+            Rectangle work = Screen.PrimaryScreen.WorkingArea;
+            TestWindow first = new TestWindow("Release A - Visual Studio Code",
+                new Rectangle(work.Left + 70, work.Top + 70, 560, 350));
+            TestWindow second = new TestWindow("Release B - Visual Studio Code",
+                new Rectangle(work.Left + 145, work.Top + 110, 590, 380));
+            try
+            {
+                Pump();
+                var handles = new List<IntPtr> { first.Handle, second.Handle };
+                var group = new ProjectGroup();
+                group.Scan(handles);
+                Project active = group.Projects[0];
+                Project inactive = group.Projects[1];
+                group.Select(active, false, false);
+                Rectangle originalInactive = inactive.OriginalBounds;
+
+                Assert(group.Release(inactive), "An inactive tab release was not restored.");
+                Assert(group.Active == active && group.Projects.Count == 1,
+                    "Releasing an inactive tab changed the active project.");
+                Assert(!Native.IsIconic(inactive.Window) &&
+                    BoundsEqual(Native.Bounds(inactive.Window), originalInactive, 1),
+                    "The released inactive window did not regain its independent state.");
+                group.FollowForeground(inactive.Window);
+                Assert(group.Active == active,
+                    "A released foreground window changed the active project.");
+                Rectangle inactiveBounds = Native.Bounds(inactive.Window);
+                group.Scan(handles);
+                Assert(group.Projects.Count == 1 &&
+                    BoundsEqual(Native.Bounds(inactive.Window), inactiveBounds, 1),
+                    "A released tab was reenrolled or repositioned by scanning.");
+
+                group.AllowReleased();
+                group.Scan(handles);
+                Assert(group.Projects.Count == 2, "Reinclude did not reenroll the released project.");
+                Project replacement = group.Projects.Single(p => p != active);
+                Assert(group.Release(active), "The active tab release did not restore the window.");
+                Assert(group.Active == replacement && group.Projects.Count == 1,
+                    "Releasing the active tab did not select a remaining managed project.");
+                Assert(group.ReleaseAll().Count == 0, "Healthy release test windows could not be restored.");
+            }
+            finally
+            {
+                first.Close();
+                second.Close();
+                Pump();
+            }
+
+            TestFailedReleaseWarning();
+        }
+
+        private static void TestFailedReleaseWarning()
+        {
+            Rectangle work = Screen.PrimaryScreen.WorkingArea;
+            TestWindow window = new TestWindow("Release failure - Visual Studio Code",
+                new Rectangle(work.Left + 100, work.Top + 90, 560, 350));
+            try
+            {
+                Pump();
+                int warnings = 0;
+                var group = new ProjectGroup(
+                    new Func<IntPtr, Rectangle, bool>(Native.Place),
+                    delegate(Project released) { return false; });
+                group.Warning = delegate(string message)
+                {
+                    warnings++;
+                    Assert(message.IndexOf("released", StringComparison.OrdinalIgnoreCase) >= 0,
+                        "The failed-release warning did not describe the release.");
+                };
+                group.Scan(new List<IntPtr> { window.Handle });
+                Project project = group.Projects.Single();
+                Assert(!group.Release(project), "A rejected restoration was reported as successful.");
+                Assert(group.Active == null && group.Projects.Count == 0,
+                    "A failed release retained the project in managed state.");
+                Assert(warnings == 1, "A failed release did not produce exactly one warning.");
+            }
+            finally
+            {
+                window.Close();
+                Pump();
+            }
+        }
+
+        private static void TestTabMenuRelease()
+        {
+            const int wmRightButtonDown = 0x0204;
+            const int wmRightButtonUp = 0x0205;
+            const int mouseButtonRight = 0x0002;
+            Rectangle work = Screen.PrimaryScreen.WorkingArea;
+            TestWindow first = new TestWindow("Menu release A - Visual Studio Code",
+                new Rectangle(work.Left + 60, work.Top + 60, 560, 350));
+            TestWindow second = new TestWindow("Menu release B - Visual Studio Code",
+                new Rectangle(work.Left + 140, work.Top + 105, 590, 380));
+            var launcher = new VsCodeLauncher(new TestExecutableStore(new string[0]),
+                delegate(string path) { return false; },
+                delegate(string path) { return false; },
+                delegate(ProcessStartInfo start) { return true; },
+                @"C:\Local AppData", @"C:\Program Files", @"C:\Program Files (x86)");
+            var handles = new List<IntPtr> { first.Handle, second.Handle };
+            var strip = new TabStrip(delegate { return handles; }, launcher);
+            try
+            {
+                strip.Show();
+                Pump();
+                var group = (ProjectGroup)GetField(strip, "group");
+                group.Scan(handles);
+                Invoke(strip, "RebuildTabs");
+                var tabs = (ToolStrip)GetField(strip, "tabs");
+                Project inactive = group.Projects[1];
+                ToolStripButton tab = tabs.Items.OfType<ToolStripButton>()
+                    .Single(item => object.ReferenceEquals(item.Tag, inactive));
+                Point location = new Point(tab.Bounds.Left + tab.Bounds.Width / 2,
+                    tab.Bounds.Top + tab.Bounds.Height / 2);
+
+                SendMessage(tabs.Handle, wmRightButtonDown, (IntPtr)mouseButtonRight,
+                    MouseLParam(location));
+                SendMessage(tabs.Handle, wmRightButtonUp, IntPtr.Zero,
+                    MouseLParam(location));
+                Assert(object.ReferenceEquals(ReleaseTag(strip), inactive),
+                    "Right-clicking a tab did not capture its project.");
+                var release = (ToolStripMenuItem)GetField(strip, "releaseTab");
+                Assert(release.Enabled, "The tab release command was disabled for a managed project.");
+                int clicks = 0;
+                release.Click += delegate { clicks++; };
+                release.PerformClick();
+                Pump();
+
+                Assert(clicks == 1, "The release menu item's Click event was not raised.");
+                Assert(!group.Projects.Contains(inactive) && group.Active != inactive,
+                    "The tab menu command did not release its captured project.");
+                Assert(!tabs.Items.OfType<ToolStripButton>().Any(
+                    item => object.ReferenceEquals(item.Tag, inactive)),
+                    "The released project remained visible in the tab strip.");
+            }
+            finally
+            {
+                strip.Close();
+                Pump();
+                strip.Dispose();
+                first.Close();
+                second.Close();
+                Pump();
+            }
+        }
+
+        private static object ReleaseTag(TabStrip strip)
+        {
+            return ((ToolStripMenuItem)GetField(strip, "releaseTab")).Tag;
+        }
+
+        private static void TestVsCodeLauncher()
+        {
+            string root = Path.GetFullPath(@"C:\VSCTabs Test");
+            string localApplicationData = Path.Combine(root, "Local AppData");
+            string programs = Path.Combine(localApplicationData, "Programs");
+            string programFiles = Path.Combine(root, "Program Files");
+            string programFilesX86 = Path.Combine(root, "Program Files (x86)");
+            string stablePath = Path.Combine(programs, "Microsoft VS Code", "Code.exe");
+            string insidersPath = Path.Combine(programs, "Microsoft VS Code Insiders",
+                "Code - Insiders.exe");
+            string customPath = Path.Combine(root, "Portable Apps", "Code Portable.exe");
+            var files = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
+            {
+                stablePath,
+                insidersPath,
+                customPath
+            };
+            var store = new TestExecutableStore(new[]
+            {
+                stablePath.ToLowerInvariant(),
+                customPath
+            });
+            ProcessStartInfo started = null;
+            int starts = 0;
+            bool launchSucceeds = true;
+            var folders = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            string folder = Path.Combine(root, "Folder With Spaces");
+            folders.Add(folder);
+            var launcher = new VsCodeLauncher(store,
+                delegate(string path) { return files.Contains(path); },
+                delegate(string path) { return folders.Contains(path); },
+                delegate(ProcessStartInfo start)
+                {
+                    starts++;
+                    started = start;
+                    return launchSucceeds;
+                },
+                localApplicationData,
+                programFiles,
+                programFilesX86);
+
+            List<VsCodeEdition> editions = launcher.Discover();
+            Assert(editions.Select(item => item.Kind).SequenceEqual(new[]
+                {
+                    VsCodeEditionKind.Stable,
+                    VsCodeEditionKind.Insiders,
+                    VsCodeEditionKind.Custom
+                }),
+                "Stable, Insiders, and custom editions were not deduplicated and ordered.");
+            Assert(store.Saves == 1 && store.Paths.Length == 1 &&
+                String.Equals(store.Paths[0], customPath, StringComparison.OrdinalIgnoreCase),
+                "The duplicate installed alias was not removed from custom settings.");
+            Assert(String.Equals(editions[2].ExecutablePath, customPath,
+                StringComparison.OrdinalIgnoreCase),
+                "The custom executable with spaces was not discovered.");
+
+            string secondCustom = Path.Combine(root, "Second Portable", "Code.exe");
+            files.Add(secondCustom);
+            VsCodeEdition added;
+            string error;
+            Assert(launcher.TryAddCustom(secondCustom, out added, out error),
+                "A valid custom executable could not be added: " + error);
+            Assert(added.Kind == VsCodeEditionKind.Custom && store.Paths.Length == 2 &&
+                store.Paths.Contains(secondCustom),
+                "A custom executable was not persisted through the injected store.");
+
+            Assert(!launcher.TryAddCustom(secondCustom, out added, out error),
+                "Adding a duplicate custom executable unexpectedly succeeded.");
+            Assert(error != null, "A duplicate custom executable did not report a reason.");
+            string notExecutable = Path.ChangeExtension(secondCustom, ".cmd");
+            files.Add(notExecutable);
+            Assert(!launcher.TryAddCustom(notExecutable, out added, out error),
+                "A non-executable custom path was accepted.");
+
+            Assert(VsCodeLauncher.BuildArguments(null) == "--new-window" &&
+                VsCodeLauncher.BuildArguments(String.Empty) == "--new-window",
+                "New-window argument construction was incorrect.");
+            Assert(VsCodeLauncher.BuildArguments(folder) ==
+                "--new-window " + VsCodeLauncher.QuoteArgument(folder),
+                "Folder arguments were not constructed with a quoted path.");
+            Assert(VsCodeLauncher.QuoteArgument("A \"B\"") == "\"A \\\"B\\\"\"",
+                "Embedded quotes were not escaped using Windows argument rules.");
+            Assert(VsCodeLauncher.QuoteArgument(@"C:\Folder\") == "\"C:\\Folder\\\\\"",
+                "Trailing path separators were not escaped using Windows argument rules.");
+
+            Assert(launcher.TryLaunchNewWindow(editions[0], out error),
+                "A healthy direct process start failed: " + error);
+            Assert(starts == 1 && started != null && !started.UseShellExecute &&
+                started.FileName == stablePath && started.Arguments == "--new-window",
+                "New-window launch did not invoke the executable directly.");
+            Assert(launcher.TryLaunchFolder(editions[1], folder, out error),
+                "A healthy Open Folder launch failed: " + error);
+            Assert(starts == 2 && started.FileName == insidersPath &&
+                started.Arguments == "--new-window " + VsCodeLauncher.QuoteArgument(folder),
+                "Open Folder launch did not quote and pass the selected directory.");
+
+            int beforeMissingFolder = starts;
+            Assert(!launcher.TryLaunchFolder(editions[0], folder + " Missing", out error) &&
+                starts == beforeMissingFolder && error != null,
+                "A missing folder was launched or did not report a reason.");
+            launchSucceeds = false;
+            Assert(!launcher.TryLaunchNewWindow(editions[0], out error) &&
+                starts == beforeMissingFolder + 1 && error != null,
+                "A failed process start did not produce exactly one failure.");
+
+            files.Remove(customPath);
+            launcher.Discover();
+            Assert(!launcher.CustomExecutablePaths().Any(path =>
+                String.Equals(path, customPath, StringComparison.OrdinalIgnoreCase)),
+                "A moved custom executable remained configured.");
+            Assert(!store.Paths.Any(path =>
+                String.Equals(path, customPath, StringComparison.OrdinalIgnoreCase)),
+                "A moved custom executable was not removed from persistent settings.");
+
+            var throwingStore = new TestExecutableStore(new string[0]) { ThrowOnSave = true };
+            var rejected = new VsCodeLauncher(throwingStore,
+                delegate(string path) { return files.Contains(path); },
+                delegate(string path) { return folders.Contains(path); },
+                delegate(ProcessStartInfo start) { return true; },
+                localApplicationData, programFiles, programFilesX86);
+            Assert(!rejected.TryAddCustom(secondCustom, out added, out error) &&
+                rejected.CustomExecutablePaths().Count == 0,
+                "A failed custom settings write was left in memory.");
+            Assert(error != null, "A failed custom settings write did not report a reason.");
+
+            string machineStable = Path.Combine(programFiles, "Microsoft VS Code", "Code.exe");
+            string machineInsiders = Path.Combine(programFilesX86,
+                "Microsoft VS Code Insiders", "Code - Insiders.exe");
+            var machineLauncher = new VsCodeLauncher(new TestExecutableStore(new string[0]),
+                delegate(string path)
+                {
+                    return String.Equals(path, machineStable, StringComparison.OrdinalIgnoreCase) ||
+                        String.Equals(path, machineInsiders, StringComparison.OrdinalIgnoreCase);
+                },
+                delegate(string path) { return false; },
+                delegate(ProcessStartInfo start) { return true; },
+                localApplicationData, programFiles, programFilesX86);
+            List<VsCodeEdition> machineEditions = machineLauncher.Discover();
+            Assert(machineEditions.Count == 2 &&
+                String.Equals(machineEditions[0].ExecutablePath, machineStable,
+                    StringComparison.OrdinalIgnoreCase) &&
+                String.Equals(machineEditions[1].ExecutablePath, machineInsiders,
+                    StringComparison.OrdinalIgnoreCase),
+                "Program Files and Program Files (x86) fallback discovery was lost.");
+
+            var checkedPaths = new List<string>();
+            var deduplicatedLauncher = new VsCodeLauncher(
+                new TestExecutableStore(new string[0]),
+                delegate(string path) { checkedPaths.Add(path); return false; },
+                delegate(string path) { return false; },
+                delegate(ProcessStartInfo start) { return true; },
+                localApplicationData, programFiles, programFiles);
+            deduplicatedLauncher.Discover();
+            Assert(checkedPaths.Count == checkedPaths.Distinct(
+                StringComparer.OrdinalIgnoreCase).Count(),
+                "Duplicate installation roots caused duplicate discovery checks.");
+        }
+
+        private static void TestTabReorder()
+        {
+            int finalIndex;
+            Assert(TabReorder.TryFinalIndex(3, 0, 3, out finalIndex) && finalIndex == 2,
+                "Dropping the first tab at the final boundary did not target the last slot.");
+            Assert(TabReorder.TryFinalIndex(3, 2, 0, out finalIndex) && finalIndex == 0,
+                "Dropping the last tab at the first boundary did not target the first slot.");
+            Assert(TabReorder.TryFinalIndex(3, 1, 1, out finalIndex) && finalIndex == 1,
+                "A middle-tab no-op drop did not retain its index.");
+            Assert(!TabReorder.TryFinalIndex(3, 1, 4, out finalIndex),
+                "An out-of-range drop boundary was accepted.");
+
+            Rectangle work = Screen.PrimaryScreen.WorkingArea;
+            TestWindow first = new TestWindow("Reorder A - Visual Studio Code",
+                new Rectangle(work.Left + 60, work.Top + 65, 540, 340));
+            TestWindow second = new TestWindow("Reorder B - Visual Studio Code",
+                new Rectangle(work.Left + 125, work.Top + 105, 570, 370));
+            TestWindow third = new TestWindow("Reorder C - Visual Studio Code",
+                new Rectangle(work.Left + 190, work.Top + 145, 600, 400));
+            try
+            {
+                Pump();
+                var handles = new List<IntPtr> { first.Handle, second.Handle, third.Handle };
+                var group = new ProjectGroup();
+                group.Scan(handles);
+                Project a = group.Projects[0];
+                Project b = group.Projects[1];
+                Project c = group.Projects[2];
+                group.Select(b, false, false);
+
+                var click = new DragGesture(4);
+                Assert(click.Begin(true, true, new Point(20, 20), Point.Empty) &&
+                    !click.Move(new Point(22, 21)) && click.End() && !click.Dragging,
+                    "A below-threshold tab press was not classified as a click.");
+                group.Select(c, false, false);
+                Assert(group.Active == c, "A normal tab click no longer selected its project.");
+                group.Select(b, false, false);
+
+                Assert(group.Reorder(a, 2) && group.Projects.SequenceEqual(new[] { b, c, a }),
+                    "The first tab could not be moved to the final position.");
+                Assert(group.Active == b, "First-to-last reorder changed the active project.");
+                Assert(group.Reorder(a, 0) && group.Projects.SequenceEqual(new[] { a, b, c }),
+                    "The last tab could not be moved to the first position.");
+                Assert(group.Active == b, "Last-to-first reorder changed the active project.");
+                Assert(group.Reorder(b, 2) && group.Projects.SequenceEqual(new[] { a, c, b }),
+                    "The middle tab could not be moved to the last position.");
+                Assert(group.Active == b, "Moving the active middle tab changed its identity.");
+                Assert(group.Reorder(b, 1) && group.Projects.SequenceEqual(new[] { a, b, c }),
+                    "The active tab could not be returned to the middle.");
+
+                Project[] beforeCancel = group.Projects.ToArray();
+                var gesture = new DragGesture(4);
+                Assert(gesture.Begin(true, true, new Point(10, 10), Point.Empty) &&
+                    gesture.Move(new Point(18, 10)),
+                    "The cancellation test gesture did not become active.");
+                gesture.Cancel();
+                Assert(group.Projects.SequenceEqual(beforeCancel),
+                    "A cancelled drag mutated managed tab order.");
+                Assert(!group.Reorder(a, -1) && group.Projects.SequenceEqual(beforeCancel),
+                    "An invalid/cancelled drop mutated managed tab order.");
+
+                Assert(group.Release(c), "The reorder test could not release an inactive project.");
+                Assert(group.Reorder(a, 1) && group.Projects.SequenceEqual(new[] { b, a }),
+                    "Managed tabs could not be reordered after a project release.");
+                group.Scan(handles);
+                Assert(!group.Projects.Contains(c) && group.Active == b,
+                    "Reordering or scanning changed the released-project exclusion.");
+                Assert(group.ReleaseAll().Count == 0, "Reordered native windows could not be restored.");
+            }
+            finally
+            {
+                first.Close();
+                second.Close();
+                third.Close();
+                Pump();
+            }
+        }
+
+        private static void TestTabDragEventRouting()
+        {
+            const int wmMouseMove = 0x0200;
+            const int wmLeftButtonDown = 0x0201;
+            const int wmLeftButtonUp = 0x0202;
+            const int mouseButtonLeft = 0x0001;
+            var launcher = new VsCodeLauncher(new TestExecutableStore(new string[0]),
+                delegate(string path) { return false; },
+                delegate(string path) { return false; },
+                delegate(ProcessStartInfo start) { return true; },
+                @"C:\Local AppData", @"C:\Program Files", @"C:\Program Files (x86)");
+            var strip = new TabStrip(delegate { return new List<IntPtr>(); }, launcher);
+            Exception routingFailure = null;
+            try
+            {
+                var tabs = (ToolStrip)GetField(strip, "tabs");
+                var gesture = (DragGesture)GetField(strip, "tabDrag");
+                var button = new ToolStripButton("Routing tab");
+                int itemMoves = 0;
+                int itemUps = 0;
+                int selections = 0;
+                button.MouseMove += delegate { itemMoves++; };
+                button.MouseUp += delegate { itemUps++; };
+                button.Click += delegate
+                {
+                    if (!(bool)GetField(strip, "suppressNextTabClick")) selections++;
+                };
+                tabs.Items.Add(button);
+                strip.Shown += delegate
+                {
+                    try
+                    {
+                        tabs.PerformLayout();
+                        Point item = new Point(button.Bounds.Left + button.Bounds.Width / 2,
+                            button.Bounds.Top + button.Bounds.Height / 2);
+                        Assert(button.Bounds.Contains(item),
+                            "The event-routing test tab did not have a hittable item.");
+                        Point start = tabs.PointToScreen(item);
+                        Assert(gesture.Begin(true, true, start, Point.Empty),
+                            "The control-level routing test could not begin a tab gesture.");
+                        SendMessage(tabs.Handle, wmLeftButtonDown, (IntPtr)mouseButtonLeft,
+                            MouseLParam(item));
+                        SendMessage(tabs.Handle, wmMouseMove, (IntPtr)mouseButtonLeft,
+                            MouseLParam(new Point(item.X + 5, item.Y)));
+
+                        Assert(itemMoves == 1 && gesture.Dragging &&
+                            (bool)GetField(strip, "suppressNextTabClick"),
+                            "An item-level mouse move did not reach the tab drag route or suppress its click.");
+                        Assert(tabs.Capture,
+                            "Crossing the tab drag threshold did not capture subsequent messages.");
+                        SendMessage(tabs.Handle, wmLeftButtonUp, IntPtr.Zero,
+                            MouseLParam(new Point(item.X + 5, item.Y)));
+                        Assert(!gesture.PointerPending && !gesture.Dragging && itemUps == 1,
+                            "An item-level mouse up did not end the routed tab drag.");
+                        Assert(selections == 0,
+                            "The drag-up click selected a tab instead of being suppressed.");
+
+                        SetField(strip, "suppressNextTabClick", false);
+                        Assert(gesture.Begin(true, true, start, Point.Empty),
+                            "The captured-routing test could not begin a second tab gesture.");
+                        SendMessage(tabs.Handle, wmLeftButtonDown, (IntPtr)mouseButtonLeft,
+                            MouseLParam(item));
+                        SendMessage(tabs.Handle, wmMouseMove, (IntPtr)mouseButtonLeft,
+                            MouseLParam(new Point(item.X + 5, item.Y)));
+                        Assert(tabs.Capture,
+                            "The second tab drag was not captured for an outside movement test.");
+                        Point outside = new Point(tabs.ClientSize.Width + 40,
+                            tabs.ClientSize.Height + 40);
+                        SendMessage(tabs.Handle, wmMouseMove, (IntPtr)mouseButtonLeft,
+                            MouseLParam(outside));
+                        SendMessage(tabs.Handle, wmLeftButtonUp, IntPtr.Zero,
+                            MouseLParam(outside));
+                        Assert(!gesture.PointerPending && !gesture.Dragging && !tabs.Capture,
+                            "A captured mouse up outside the ToolStrip did not end the tab drag.");
+
+                        SetField(strip, "suppressNextTabClick", false);
+                        int beforeItemMoves = itemMoves;
+                        int beforeItemUps = itemUps;
+                        Assert(gesture.Begin(true, true, start, Point.Empty),
+                            "The click-routing test could not begin a third tab gesture.");
+                        SendMessage(tabs.Handle, wmLeftButtonDown, (IntPtr)mouseButtonLeft,
+                            MouseLParam(item));
+                        SendMessage(tabs.Handle, wmMouseMove, (IntPtr)mouseButtonLeft,
+                            MouseLParam(new Point(item.X + 2, item.Y)));
+                        Assert(!gesture.Dragging &&
+                            !(bool)GetField(strip, "suppressNextTabClick") &&
+                            itemMoves == beforeItemMoves + 1,
+                            "Below-threshold item movement started a drag or suppressed the click.");
+                        SendMessage(tabs.Handle, wmLeftButtonUp, IntPtr.Zero,
+                            MouseLParam(new Point(item.X + 2, item.Y)));
+                        Assert(itemUps == beforeItemUps + 1 && selections == 1,
+                            "A below-threshold tab click was not delivered normally.");
+                    }
+                    catch (Exception error)
+                    {
+                        routingFailure = error;
+                    }
+                    finally
+                    {
+                        strip.Close();
+                    }
+                };
+                Application.Run(strip);
+                if (routingFailure != null) throw routingFailure;
+            }
+            finally
+            {
+                strip.Dispose();
+                Pump();
+            }
+        }
+
+        private static object GetField(object target, string name)
+        {
+            FieldInfo field = target.GetType().GetField(name,
+                BindingFlags.Instance | BindingFlags.NonPublic);
+            Assert(field != null, "The event-routing test could not find field " + name + ".");
+            return field.GetValue(target);
+        }
+
+        private static void Invoke(object target, string name)
+        {
+            MethodInfo method = target.GetType().GetMethod(name,
+                BindingFlags.Instance | BindingFlags.NonPublic);
+            Assert(method != null, "The UI test could not find method " + name + ".");
+            method.Invoke(target, null);
+        }
+
+        private static void SetField(object target, string name, object value)
+        {
+            FieldInfo field = target.GetType().GetField(name,
+                BindingFlags.Instance | BindingFlags.NonPublic);
+            Assert(field != null, "The event-routing test could not set field " + name + ".");
+            field.SetValue(target, value);
+        }
+
+        private static IntPtr MouseLParam(Point location)
+        {
+            int x = location.X & 0xffff;
+            int y = location.Y & 0xffff;
+            return new IntPtr(x | (y << 16));
+        }
+
+        [DllImport("user32.dll", CharSet = CharSet.Auto)]
+        private static extern IntPtr SendMessage(IntPtr handle, int message,
+            IntPtr wParam, IntPtr lParam);
+
+        private static bool BoundsEqual(Rectangle first, Rectangle second, int tolerance)
+        {
+            return Math.Abs(first.Left - second.Left) <= tolerance &&
+                Math.Abs(first.Top - second.Top) <= tolerance &&
+                Math.Abs(first.Right - second.Right) <= tolerance &&
+                Math.Abs(first.Bottom - second.Bottom) <= tolerance;
+        }
+
+        private static void Assert(bool condition, string message)
+        {
+            if (!condition) throw new Exception(message);
+        }
+
+        private static void Pump()
+        {
+            Application.DoEvents();
+            Thread.Sleep(40);
+            Application.DoEvents();
+        }
+
+        private sealed class TestWindow : Form
+        {
+            internal TestWindow(string title, Rectangle bounds)
+            {
+                Text = title;
+                StartPosition = FormStartPosition.Manual;
+                FormBorderStyle = FormBorderStyle.Sizable;
+                ShowInTaskbar = false;
+                WindowState = FormWindowState.Normal;
+                Bounds = bounds;
+                Show();
+            }
+        }
+
+        private sealed class TestExecutableStore : IVsCodeExecutableStore
+        {
+            internal string[] Paths;
+            internal int Saves;
+            internal bool ThrowOnSave;
+
+            internal TestExecutableStore(string[] paths)
+            {
+                Paths = paths == null ? new string[0] : paths.ToArray();
+            }
+
+            public string[] Load()
+            {
+                return Paths.ToArray();
+            }
+
+            public void Save(string[] paths)
+            {
+                if (ThrowOnSave) throw new IOException("Injected settings write failure.");
+                Paths = paths.ToArray();
+                Saves++;
+            }
+        }
+    }
+}

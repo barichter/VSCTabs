@@ -22,7 +22,11 @@ namespace CodeWindowTabs
                 if (!first) return;
                 Application.EnableVisualStyles();
                 Application.SetCompatibleTextRenderingDefault(false);
-                using (var strip = new TabStrip(delegate { return Native.Windows(Native.CodePids()); }))
+                VsCodeLauncher launcher = VsCodeLauncher.CreateDefault();
+                using (var strip = new TabStrip(delegate
+                {
+                    return Native.Windows(Native.CodePids(launcher.CustomExecutablePaths()));
+                }, launcher))
                     Application.Run(strip);
             }
         }

@@ -31,6 +31,11 @@ The test harness creates disposable WinForms/Win32 windows and does not require 
 live VS Code process, but it must run in a Windows desktop session. It is not a
 substitute for live VS Code desktop validation.
 
+Interaction and launcher behavior is split into small helpers that the package-free
+harness exercises with injectable process, file, directory, and current-user
+settings boundaries. Do not make launcher tests depend on the contributor's
+installed VS Code binaries or modify their real user configuration.
+
 ## Change expectations
 
 - Preserve the current single-instance, no-elevation, no-network behavior unless
@@ -49,6 +54,16 @@ If a change affects window discovery, focus, geometry, DPI, monitors, minimize o
 restore behavior, validate it manually on Windows with both Visual Studio Code
 and Visual Studio Code Insiders when practical. Include the exact scenarios that
 were exercised in the pull request.
+
+Launcher changes should also be checked for direct-process startup (no shell
+command), Stable/Insiders deduplication and order, quoted paths with spaces,
+custom `.exe` validation, current-user-only persistence, existing-instance
+handoff, and recoverable missing or denied-executable behavior.
+
+Tab interaction changes must keep click selection, tab-specific right-click, group
+drag, and overflow navigation distinct. Reorder tests should exercise first,
+middle, and last destinations, active identity, cancellation, and released
+projects without relying on a live VS Code window.
 
 ## Issues and pull requests
 
