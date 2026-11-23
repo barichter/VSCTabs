@@ -9,9 +9,12 @@ projects remain open and minimized.
 **Current version: 0.2.0 (`v0.2.0`)** — the first interaction-focused pre-1.0
 release. The version communicates that the app is usable but not yet mature.
 
+For normal use, see the [end-user guide](docs/user-guide.md).
+
 The application is a dependency-free .NET Framework 4.x WinForms utility that
-uses Win32 and DWM APIs. There is no installer, package restore, elevation, or
-network access.
+uses Win32 and DWM APIs. There is no installer, package restore, elevation,
+telemetry, or background network access. Choosing **Help** explicitly opens the
+end-user guide in the default browser.
 
 ## Requirements
 
@@ -59,6 +62,7 @@ the run.
 | Move the group | Drag the dotted grip at the left of the tabs, drag blank space on the strip, or drag the VS Code title bar. A short click without roughly 4 pixels of movement does not start a drag. |
 | Resize | Resize the visible editor. Other projects use that size when selected. |
 | Maximize or restore | Double-click the grip, or use the menu at the right of the strip. |
+| Open help | Use the three-dot group menu and choose **Help - user guide and troubleshooting**. It opens the end-user guide in the default browser. |
 | Minimize or bring back | Minimize the visible editor. Restore a project from the Windows taskbar to bring the strip back. |
 | Open another project | Right-click blank strip space, choose a detected edition, and select **New Window** or **Open Folder...**. The same menu can configure a custom or portable executable. |
 | Keep a project separate | Right-click its tab and choose **Release this window**. The tab is not selected merely by opening the menu. The group menu retains **Release selected window** as a fallback. Use **Include released windows again** to return a released project. |
@@ -139,8 +143,9 @@ continuously.
 
 The executable runs with the current user's privileges and requests `asInvoker`
 through its manifest. It does not request administrator access, install hooks,
-inject into VS Code, modify VS Code settings, or make network requests. VS Code
-processes remain independent if Code Window Tabs exits or is interrupted.
+inject into VS Code, modify VS Code settings, or make background network
+requests. Help explicitly opens a guide in the default browser. VS Code processes
+remain independent if Code Window Tabs exits or is interrupted.
 
 ## Project layout
 
@@ -156,6 +161,8 @@ src/
 tests/
   ProjectGroupTests.cs
   InteractionTests.cs
+docs/
+  user-guide.md    End-user controls, recovery, troubleshooting, and privacy
 build.cmd
 test.cmd
 ```
