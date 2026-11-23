@@ -42,12 +42,17 @@ namespace CodeWindowTabs
 
     internal sealed class ProjectGroup
     {
+        private const int ForegroundSettleMilliseconds = 500;
         internal readonly List<Project> Projects = new List<Project>();
         private readonly Dictionary<IntPtr, int> excluded = new Dictionary<IntPtr, int>();
         private readonly Dictionary<string, string> warningStates = new Dictionary<string, string>();
         private readonly Func<IntPtr, Rectangle, bool> placeWindow;
         private readonly Func<Project, bool> returnWindow;
         private readonly Func<Project, bool> focusWindow;
+        private readonly Func<int> monotonicTickCount;
+        private readonly int foregroundSettleMilliseconds;
+        private bool foregroundFollowSuppressed;
+        private int foregroundFollowSuppressedAt;
         internal Action<string> Warning;
         internal Project Active { get; private set; }
         internal Rectangle Body { get; private set; }
@@ -68,13 +73,23 @@ namespace CodeWindowTabs
 
         internal ProjectGroup(Func<IntPtr, Rectangle, bool> place, Func<Project, bool> restore,
             Func<Project, bool> focus)
+            : this(place, restore, focus,
+                delegate { return Environment.TickCount; }, ForegroundSettleMilliseconds) { }
+
+        internal ProjectGroup(Func<IntPtr, Rectangle, bool> place, Func<Project, bool> restore,
+            Func<Project, bool> focus, Func<int> monotonicTickCount, int foregroundSettleMilliseconds)
         {
             if (place == null) throw new ArgumentNullException("place");
             if (restore == null) throw new ArgumentNullException("restore");
             if (focus == null) throw new ArgumentNullException("focus");
+            if (monotonicTickCount == null) throw new ArgumentNullException("monotonicTickCount");
+            if (foregroundSettleMilliseconds < 0)
+                throw new ArgumentOutOfRangeException("foregroundSettleMilliseconds");
             placeWindow = place;
             returnWindow = restore;
             focusWindow = focus;
+            this.monotonicTickCount = monotonicTickCount;
+            this.foregroundSettleMilliseconds = foregroundSettleMilliseconds;
         }
 
         internal int StripHeight
@@ -88,11 +103,16 @@ namespace CodeWindowTabs
 
         internal void Scan(IEnumerable<IntPtr> handles)
         {
+            Scan(handles, Native.GetForegroundWindow());
+        }
+
+        internal void Scan(IEnumerable<IntPtr> handles, IntPtr foreground)
+        {
+            int tickCount = monotonicTickCount();
             if (Projects.RemoveAll(p => !p.Alive) > 0) Changed = true;
             foreach (IntPtr key in excluded.Keys.ToArray())
                 if (!Native.IsWindow(key) || Native.Pid(key) != excluded[key]) excluded.Remove(key);
 
-            IntPtr foreground = Native.GetForegroundWindow();
             foreach (IntPtr h in handles)
             {
                 if (excluded.ContainsKey(h) || Projects.Any(p => p.Window == h) || Native.IsHungAppWindow(h)) continue;
@@ -119,12 +139,13 @@ namespace CodeWindowTabs
                 else { Body = Rectangle.Empty; Maximized = false; }
                 Changed = true;
             }
-            FollowForeground();
+            Project preservedForeground = FollowForeground(foreground, tickCount);
             foreach (var p in Projects)
             {
                 string title = Native.Title(p.Window);
                 if (p.Title != title) { p.Title = title; Changed = true; }
-                if (Active != null && p != Active && !Native.IsIconic(p.Window) &&
+                if (Active != null && p != Active && p != preservedForeground &&
+                    !Native.IsIconic(p.Window) &&
                     !Native.IsHungAppWindow(p.Window))
                     Minimize(p);
             }
@@ -137,8 +158,29 @@ namespace CodeWindowTabs
 
         internal void FollowForeground(IntPtr foreground)
         {
+            FollowForeground(foreground, monotonicTickCount());
+        }
+
+        private Project FollowForeground(IntPtr foreground, int tickCount)
+        {
+            if (foregroundFollowSuppressed)
+            {
+                uint elapsed = unchecked((uint)(tickCount - foregroundFollowSuppressedAt));
+                if (elapsed < (uint)foregroundSettleMilliseconds)
+                    return Projects.FirstOrDefault(w => w.Window == foreground &&
+                        w.Alive && !Native.IsIconic(w.Window));
+                foregroundFollowSuppressed = false;
+            }
             var p = Projects.FirstOrDefault(w => w.Window == foreground && w.Alive && !Native.IsIconic(w.Window));
             if (p != null && p != Active) Select(p, false, false);
+            return null;
+        }
+
+        private void SuppressForegroundFollow()
+        {
+            foregroundFollowSuppressed = foregroundSettleMilliseconds > 0;
+            if (foregroundFollowSuppressed)
+                foregroundFollowSuppressedAt = monotonicTickCount();
         }
 
         internal void Select(Project next, bool initial, bool focus)
@@ -208,6 +250,7 @@ namespace CodeWindowTabs
             if (!Maximized || useInitial) normalBody = candidateNormal;
             if (last != null && last != next && last.Alive && !Native.IsHungAppWindow(last.Window))
                 Minimize(last);
+            if (focus) SuppressForegroundFollow();
             Changed = true;
         }
 
