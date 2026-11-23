@@ -119,9 +119,11 @@ into VS Code, change VS Code settings, collect telemetry, or use the network.";
             var close = new Button
             {
                 DialogResult = DialogResult.OK,
+                Name = "helpCloseButton",
                 Text = "Close",
                 Width = 90
             };
+            close.Click += delegate { Close(); };
             buttons.Controls.Add(close);
             layout.Controls.Add(heading, 0, 0);
             layout.Controls.Add(guide, 0, 1);
@@ -129,6 +131,13 @@ into VS Code, change VS Code settings, collect telemetry, or use the network.";
             Controls.Add(layout);
             AcceptButton = close;
             CancelButton = close;
+            KeyPreview = true;
+            KeyDown += delegate(object sender, KeyEventArgs e)
+            {
+                if (e.KeyCode != Keys.Escape) return;
+                Close();
+                e.SuppressKeyPress = true;
+            };
         }
     }
 }
