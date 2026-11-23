@@ -6,8 +6,8 @@ Studio Code or Visual Studio Code Insiders window; selecting a tab restores that
 project's editors, Explorer, terminals, and agent chat while the other managed
 projects remain open and minimized.
 
-**Current version: 0.1.0 (`v0.1.0`)** — an initial prototype release. The
-pre-1.0 version communicates that the app is usable but not yet mature.
+**Current version: 0.2.0 (`v0.2.0`)** — the first interaction-focused pre-1.0
+release. The version communicates that the app is usable but not yet mature.
 
 The application is a dependency-free .NET Framework 4.x WinForms utility that
 uses Win32 and DWM APIs. There is no installer, package restore, elevation, or
@@ -253,7 +253,7 @@ commands, testing expectations, and issue/PR guidance.
 
 ## Release artifacts
 
-The `v0.1.0` tag identifies the source release; no prebuilt EXE or ZIP download
+The `v0.2.0` tag identifies the source release; no prebuilt EXE or ZIP download
 is included or committed. Build `artifacts\CodeWindowTabs.exe` from reviewed
 source using the commands above. CI currently validates the build and
 native-window tests but does not publish binaries.
