@@ -25,6 +25,8 @@ namespace CodeWindowTabs
             Run("right-click tab menu releases the captured project", TestTabMenuRelease);
             Run("VS Code discovery, custom storage, arguments, and launch failures", TestVsCodeLauncher);
             Run("window transitions retry, foreground settles, and failed focus rolls back", TestAtomicTabSwitch);
+            Run("async placement matching compares state, geometry, and restore flags",
+                TestPlacementMatching);
             Run("owned DWM transition leases handle nesting, release, and async placement",
                 TestTransitionSuppression);
             Run("normal, maximized, and minimized windows restore before project selection",
@@ -597,6 +599,41 @@ namespace CodeWindowTabs
                 "The regression test did not produce a restore-to-maximized minimized placement.");
         }
 
+        private static void TestPlacementMatching()
+        {
+            var requested = new Native.Placement();
+            requested.Show = 1;
+            requested.Flags = 4;
+            requested.Normal.Left = 120;
+            requested.Normal.Top = 80;
+            requested.Normal.Right = 760;
+            requested.Normal.Bottom = 480;
+
+            Native.Placement actual = requested;
+            actual.Flags = 0;
+            Assert(Native.PlacementMatches(actual, requested),
+                "The same normal placement was not reached after the asynchronous flag was consumed.");
+
+            actual.Normal.Right++;
+            Assert(!Native.PlacementMatches(actual, requested),
+                "A normal placement with different requested geometry was reported as reached.");
+
+            actual = requested;
+            actual.Flags = 0;
+            actual.Show = 3;
+            Assert(!Native.PlacementMatches(actual, requested),
+                "A maximized placement was reported as reaching a normal request.");
+
+            requested.Flags |= 2;
+            actual = requested;
+            actual.Flags = 2;
+            Assert(Native.PlacementMatches(actual, requested),
+                "A normal placement with the same restore-to-maximized flag was not reached.");
+            actual.Flags = 0;
+            Assert(!Native.PlacementMatches(actual, requested),
+                "A placement with a different restore-to-maximized flag was reported as reached.");
+        }
+
         private static void TestTransitionSuppression()
         {
             Rectangle work = Screen.PrimaryScreen.WorkingArea;
@@ -666,6 +703,35 @@ namespace CodeWindowTabs
                 Assert(outer.ReleaseAttempts == 1 && outer.ReleasedBySet,
                     "Final transition suppression disposal did not make exactly one successful " +
                     "DwmSetWindowAttribute(FALSE) call: " + outer.ReleaseOutcome);
+
+                var timerPath = new Native.TransitionSuppression(handle);
+                var timerPolled = new ManualResetEvent(false);
+                try
+                {
+                    Assert(timerPath.ActivatedBySet,
+                        "The deferred timer constructor path could not activate suppression: " +
+                        timerPath.ActivationOutcome);
+                    Assert(Native.TransitionSuppression.DeferRelease(timerPath, delegate
+                    {
+                        timerPolled.Set();
+                        return true;
+                    }), "The deferred timer constructor path could not retain its lease.");
+                    Assert(timerPolled.WaitOne(500),
+                        "The safely initialized deferred timer did not run its polling callback.");
+                    Assert(Native.WaitForState(delegate
+                    {
+                        return Native.TransitionSuppression.ActiveLeaseCount(handle) == 0;
+                    }, 40, 10),
+                        "The initialized deferred timer did not release its transition lease.");
+                    Assert(timerPath.ReleasedBySet,
+                        "The initialized deferred timer did not release through DWM: " +
+                        timerPath.ReleaseOutcome);
+                }
+                finally
+                {
+                    timerPath.Dispose();
+                    timerPolled.Dispose();
+                }
 
                 var bounded = new Native.TransitionSuppression(handle);
                 Stopwatch elapsed = Stopwatch.StartNew();

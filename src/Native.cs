@@ -27,6 +27,7 @@ namespace CodeWindowTabs
 
         internal const int MinNoActivate = 7, Restore = 9;
         private const int DwmTransitionsForcedDisabled = 3;
+        private const int RestoreToMaximized = 2;
         private const int WpfAsyncWindowPlacement = 4;
         private const uint NoSize = 1, NoMove = 2, NoZOrder = 4, NoActivate = 16, NoOwnerZOrder = 512;
         private delegate bool EnumProc(IntPtr window, IntPtr data);
@@ -286,9 +287,26 @@ namespace CodeWindowTabs
 
         private static bool PlacementStateReached(IntPtr window, Placement placement)
         {
-            if (placement.Show == 2) return IsIconic(window);
-            if (placement.Show == 3 || (placement.Flags & 2) != 0) return IsZoomed(window);
-            return IsWindow(window) && !IsIconic(window) && !IsZoomed(window);
+            Placement actual;
+            return TryCapture(window, out actual) && PlacementMatches(actual, placement);
+        }
+
+        internal static bool PlacementMatches(Placement actual, Placement requested)
+        {
+            if (PlacementShowState(actual.Show) != PlacementShowState(requested.Show) ||
+                (actual.Flags & RestoreToMaximized) != (requested.Flags & RestoreToMaximized))
+                return false;
+            return actual.Normal.Left == requested.Normal.Left &&
+                actual.Normal.Top == requested.Normal.Top &&
+                actual.Normal.Right == requested.Normal.Right &&
+                actual.Normal.Bottom == requested.Normal.Bottom;
+        }
+
+        private static int PlacementShowState(int show)
+        {
+            if (show == 2 || show == 6 || show == MinNoActivate) return -1;
+            if (show == 3) return 1;
+            return 0;
         }
 
         internal sealed class TransitionSuppression : IDisposable
@@ -507,7 +525,8 @@ namespace CodeWindowTabs
                 {
                     this.suppression = suppression;
                     this.stateReached = stateReached;
-                    timer = new Timer(Poll, null, DeferredPollMilliseconds, Timeout.Infinite);
+                    timer = new Timer(Poll, null, Timeout.Infinite, Timeout.Infinite);
+                    timer.Change(DeferredPollMilliseconds, Timeout.Infinite);
                 }
 
                 private void Poll(object ignored)
