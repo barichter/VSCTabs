@@ -26,6 +26,7 @@ namespace CodeWindowTabs
             Run("VS Code discovery, custom storage, arguments, and launch failures", TestVsCodeLauncher);
             Run("tab reorder target calculation, identity, and cancellation", TestTabReorder);
             Run("ToolStrip item and captured mouse routes drive tab reorder", TestTabDragEventRouting);
+            Run("group menu Help item opens the described usage guide", TestHelpMenu);
             if (failures == 0) Console.WriteLine("All Code Window Tabs feature tests passed.");
             else Console.Error.WriteLine(failures + " feature test group(s) failed.");
             return failures == 0 ? 0 : 1;
@@ -583,6 +584,37 @@ namespace CodeWindowTabs
                 };
                 Application.Run(strip);
                 if (routingFailure != null) throw routingFailure;
+            }
+            finally
+            {
+                strip.Dispose();
+                Pump();
+            }
+        }
+
+        private static void TestHelpMenu()
+        {
+            string opened = null;
+            var launcher = new VsCodeLauncher(new TestExecutableStore(new string[0]),
+                delegate(string path) { return false; },
+                delegate(string path) { return false; },
+                delegate(ProcessStartInfo start) { return true; },
+                @"C:\Local AppData", @"C:\Program Files", @"C:\Program Files (x86)");
+            var strip = new TabStrip(delegate { return new List<IntPtr>(); }, launcher,
+                delegate(string url) { opened = url; return true; });
+            try
+            {
+                var menu = (ContextMenuStrip)GetField(strip, "menu");
+                ToolStripMenuItem help = menu.Items.OfType<ToolStripMenuItem>().Single(
+                    item => item.Text.StartsWith("Help - ", StringComparison.Ordinal));
+                Assert(help.ToolTipText.IndexOf("usage guide",
+                    StringComparison.OrdinalIgnoreCase) >= 0,
+                    "The Help menu item did not describe the linked guide.");
+                help.PerformClick();
+                Assert(opened == TabStrip.HelpUrl,
+                    "The Help menu item did not open the expected usage-guide URL.");
+                Assert((bool)GetField(strip, "suppressGroupMenuFocusRestore"),
+                    "A successful Help launch did not prevent the menu from reclaiming focus.");
             }
             finally
             {

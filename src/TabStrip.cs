@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Diagnostics;
 using System.Drawing;
 using System.Linq;
 using System.Windows.Forms;
@@ -8,9 +9,12 @@ namespace CodeWindowTabs
 {
     internal sealed class TabStrip : Form
     {
+        internal const string HelpUrl =
+            "https://github.com/barichter/VSCTabs/blob/main/README.md#controls";
         private readonly ProjectGroup group = new ProjectGroup();
         private readonly Func<List<IntPtr>> discover;
         private readonly VsCodeLauncher launcher;
+        private readonly Func<string, bool> openHelpLink;
         private readonly Timer timer = new Timer();
         private readonly ToolStrip tabs = new ProjectTabs();
         private readonly Label grip = new Label();
@@ -30,16 +34,23 @@ namespace CodeWindowTabs
         private Project tabDragProject;
         private int tabDragFinalIndex = -1;
         private int tabDropMarkerX = -1;
+        private bool suppressGroupMenuFocusRestore;
         private bool suppressNextTabClick;
         private bool closing;
         private bool stackWarningShown;
         private int ticks;
 
         internal TabStrip(Func<List<IntPtr>> discoverWindows, VsCodeLauncher vsCodeLauncher)
+            : this(discoverWindows, vsCodeLauncher, TryOpenHelpLink) { }
+
+        internal TabStrip(Func<List<IntPtr>> discoverWindows, VsCodeLauncher vsCodeLauncher,
+            Func<string, bool> helpLinkOpener)
         {
             if (vsCodeLauncher == null) throw new ArgumentNullException("vsCodeLauncher");
+            if (helpLinkOpener == null) throw new ArgumentNullException("helpLinkOpener");
             discover = discoverWindows;
             launcher = vsCodeLauncher;
+            openHelpLink = helpLinkOpener;
             launcher.Warning = ShowRuntimeWarning;
             group.Warning = ShowRuntimeWarning;
             group.Changed = true;
@@ -134,6 +145,17 @@ namespace CodeWindowTabs
             menu.Items.Add(release);
             menu.Items.Add("Include released windows again", null, delegate { group.AllowReleased(); UpdateGroup(true); });
             menu.Items.Add(new ToolStripSeparator());
+            var help = new ToolStripMenuItem("Help - controls, troubleshooting, and limitations");
+            help.ToolTipText = "Open the Code Window Tabs usage guide in your default browser.";
+            help.Click += delegate
+            {
+                suppressGroupMenuFocusRestore = openHelpLink(HelpUrl);
+                if (!suppressGroupMenuFocusRestore)
+                    ShowRuntimeWarning("The Help guide could not be opened. Open " + HelpUrl +
+                        " in a browser.");
+            };
+            menu.Items.Add(help);
+            menu.Items.Add(new ToolStripSeparator());
             menu.Items.Add(new ToolStripMenuItem("Code Window Tabs " + Application.ProductVersion) { Enabled = false });
             menu.Items.Add("Exit and release all windows", null, delegate { Close(); });
             menu.Opening += delegate
@@ -141,7 +163,13 @@ namespace CodeWindowTabs
                 maximize.Text = group.Maximized ? "Restore group size" : "Maximize group";
                 maximize.Enabled = release.Enabled = group.Active != null;
             };
-            menu.Closed += delegate { RestoreProjectFocusIfOwned(); };
+            menu.Closed += delegate
+            {
+                if (suppressGroupMenuFocusRestore)
+                    suppressGroupMenuFocusRestore = false;
+                else
+                    RestoreProjectFocusIfOwned();
+            };
             tabs.OverflowButton.DropDown.Closed += delegate { RestoreProjectFocusIfOwned(); };
             releaseTab.Click += delegate
             {
@@ -170,6 +198,27 @@ namespace CodeWindowTabs
         }
 
         protected override bool ShowWithoutActivation { get { return true; } }
+
+        private static bool TryOpenHelpLink(string url)
+        {
+            try
+            {
+                Process process = Process.Start(new ProcessStartInfo(url)
+                {
+                    UseShellExecute = true
+                });
+                if (process != null) process.Dispose();
+                return true;
+            }
+            catch (System.ComponentModel.Win32Exception)
+            {
+                return false;
+            }
+            catch (InvalidOperationException)
+            {
+                return false;
+            }
+        }
 
         private void BeginGroupDrag(Control source, MouseEventArgs e, bool eligibleSurface)
         {
