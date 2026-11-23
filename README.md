@@ -65,7 +65,7 @@ the run.
 | Maximize or restore | Double-click the grip, or use the menu at the right of the strip. |
 | Open help | Use the three-dot group menu and choose **Help - user guide and troubleshooting**. It opens a non-blocking built-in Help popup, so you can keep switching tabs while it is open. |
 | Minimize or bring back | Minimize the visible editor. Restore a project from the Windows taskbar to bring the strip back. |
-| Open another project | Right-click blank strip space, choose a detected edition, and select **New Window** or **Open Folder...**. The same menu can configure a custom or portable executable. |
+| Open another project | Click the **+** button, or right-click blank strip space, then choose a detected edition and select **New Window** or **Open Folder...**. The same menu can configure a custom or portable executable. |
 | Keep a project separate | Right-click its tab and choose **Release this window**. The tab is not selected merely by opening the menu. The group menu retains **Release selected window** as a fallback. Use **Include released windows again** to return a released project. |
 | Close a project | Use the VS Code window's close button. VS Code continues to handle its normal save prompts. |
 | Exit the utility | Choose **Exit and release all windows** from the strip menu or notification-area icon. |

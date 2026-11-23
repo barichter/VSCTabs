@@ -15,6 +15,8 @@ namespace CodeWindowTabs
         private readonly Timer timer = new Timer();
         private readonly ToolStrip tabs = new ProjectTabs();
         private readonly Label grip = new Label();
+        private readonly FlowLayoutPanel actionButtons = new FlowLayoutPanel();
+        private readonly Button newWindowButton = new Button();
         private readonly Button menuButton = new Button();
         private readonly ContextMenuStrip menu = new ContextMenuStrip();
         private readonly ContextMenuStrip tabMenu = new ContextMenuStrip();
@@ -32,6 +34,9 @@ namespace CodeWindowTabs
         private Project tabDragProject;
         private int tabDragFinalIndex = -1;
         private int tabDropMarkerX = -1;
+        private bool launchMenuActionInProgress;
+        private bool launchMenuClosePending;
+        private bool launchHandoffStarted;
         private bool suppressGroupMenuFocusRestore;
         private bool suppressNextTabClick;
         private bool closing;
@@ -119,17 +124,41 @@ namespace CodeWindowTabs
                     e.Graphics.DrawLine(pen, tabDropMarkerX, 3,
                         tabDropMarkerX, tabs.ClientSize.Height - 3);
             };
+            actionButtons.AutoSize = false;
+            actionButtons.BackColor = BackColor;
+            actionButtons.Dock = DockStyle.Right;
+            actionButtons.FlowDirection = FlowDirection.LeftToRight;
+            actionButtons.Margin = Padding.Empty;
+            actionButtons.Padding = Padding.Empty;
+            actionButtons.WrapContents = false;
+
+            newWindowButton.Text = "+";
+            newWindowButton.AccessibleName = "New VS Code window";
+            newWindowButton.FlatStyle = FlatStyle.Flat;
+            newWindowButton.FlatAppearance.BorderSize = 0;
+            newWindowButton.Margin = Padding.Empty;
+            newWindowButton.ForeColor = ForeColor;
+            newWindowButton.BackColor = BackColor;
+            newWindowButton.Click += delegate
+            {
+                ShowLaunchMenu(newWindowButton, new Point(0, newWindowButton.Height));
+            };
+            tips.SetToolTip(newWindowButton, "Open a new VS Code window");
+
             menuButton.Text = "\u22ef";
             menuButton.AccessibleName = "Group menu";
-            menuButton.Dock = DockStyle.Right;
             menuButton.FlatStyle = FlatStyle.Flat;
             menuButton.FlatAppearance.BorderSize = 0;
+            menuButton.Margin = Padding.Empty;
             menuButton.ForeColor = ForeColor;
             menuButton.BackColor = BackColor;
             menuButton.Click += delegate { menu.Show(menuButton, new Point(0, menuButton.Height)); };
             tips.SetToolTip(menuButton, "Group menu");
+
+            actionButtons.Controls.Add(newWindowButton);
+            actionButtons.Controls.Add(menuButton);
             Controls.Add(tabs);
-            Controls.Add(menuButton);
+            Controls.Add(actionButtons);
             Controls.Add(grip);
 
             maximize.Click += delegate { group.ToggleMaximize(); PositionStrip(); FocusProject(); };
@@ -165,6 +194,11 @@ namespace CodeWindowTabs
                     suppressGroupMenuFocusRestore = false;
                 else
                     RestoreProjectFocusIfOwned();
+            };
+            launchMenu.Closed += delegate
+            {
+                launchMenuClosePending = true;
+                DeferLaunchMenuCompletion();
             };
             tabs.OverflowButton.DropDown.Closed += delegate { RestoreProjectFocusIfOwned(); };
             releaseTab.Click += delegate
@@ -395,6 +429,14 @@ namespace CodeWindowTabs
 
         private void ShowLaunchMenu()
         {
+            ShowLaunchMenu(null, Point.Empty);
+        }
+
+        private void ShowLaunchMenu(Control owner, Point location)
+        {
+            launchMenuActionInProgress = false;
+            launchMenuClosePending = false;
+            launchHandoffStarted = false;
             ClearMenuItems(launchMenu);
             List<VsCodeEdition> editions = launcher.Discover();
             if (editions.Count == 0)
@@ -409,61 +451,105 @@ namespace CodeWindowTabs
                 {
                     ToolTipText = selected.ExecutablePath
                 };
-                item.DropDownItems.Add("New Window", null, delegate
-                {
-                    string error;
-                    if (!launcher.TryLaunchNewWindow(selected, out error))
-                    {
-                        ShowRuntimeWarning(error);
-                        RestoreProjectFocusIfOwned();
-                    }
-                });
-                item.DropDownItems.Add("Open Folder...", null, delegate
-                {
-                    OpenFolder(selected);
-                });
+                item.DropDownItems.Add("New Window", null,
+                    delegate { LaunchNewWindow(selected); });
+                item.DropDownItems.Add("Open Folder...", null,
+                    delegate { OpenFolder(selected); });
                 launchMenu.Items.Add(item);
             }
             launchMenu.Items.Add(new ToolStripSeparator());
             launchMenu.Items.Add("Choose custom VS Code executable...", null,
                 delegate { ChooseCustomExecutable(); });
-            launchMenu.Show(Cursor.Position);
+            if (owner == null) launchMenu.Show(Cursor.Position);
+            else launchMenu.Show(owner, location);
+        }
+
+        private void LaunchNewWindow(VsCodeEdition edition)
+        {
+            DispatchLaunchMenuAction(delegate
+            {
+                string error;
+                if (launcher.TryLaunchNewWindow(edition, out error))
+                    launchHandoffStarted = true;
+                else
+                    ShowRuntimeWarning(error);
+            });
         }
 
         private void OpenFolder(VsCodeEdition edition)
         {
-            using (var dialog = new FolderBrowserDialog())
+            DispatchLaunchMenuAction(delegate
             {
-                dialog.Description = "Choose a folder to open in " + edition.DisplayName;
-                dialog.ShowNewFolderButton = true;
-                bool launched = false;
-                if (dialog.ShowDialog(this) == DialogResult.OK)
+                using (var dialog = new FolderBrowserDialog())
                 {
-                    string error;
-                    launched = launcher.TryLaunchFolder(edition, dialog.SelectedPath, out error);
-                    if (!launched) ShowRuntimeWarning(error);
+                    dialog.Description = "Choose a folder to open in " + edition.DisplayName;
+                    dialog.ShowNewFolderButton = true;
+                    if (dialog.ShowDialog(this) == DialogResult.OK)
+                    {
+                        string error;
+                        if (launcher.TryLaunchFolder(edition, dialog.SelectedPath, out error))
+                            launchHandoffStarted = true;
+                        else
+                            ShowRuntimeWarning(error);
+                    }
                 }
-                if (!launched) RestoreProjectFocusIfOwned();
-            }
+            });
         }
 
         private void ChooseCustomExecutable()
         {
-            using (var dialog = new OpenFileDialog())
+            DispatchLaunchMenuAction(delegate
             {
-                dialog.Title = "Choose a custom or portable VS Code executable";
-                dialog.Filter = "Windows executables (*.exe)|*.exe";
-                dialog.CheckFileExists = true;
-                dialog.Multiselect = false;
-                if (dialog.ShowDialog(this) == DialogResult.OK)
+                using (var dialog = new OpenFileDialog())
                 {
-                    VsCodeEdition edition;
-                    string error;
-                    if (!launcher.TryAddCustom(dialog.FileName, out edition, out error))
-                        ShowRuntimeWarning(error);
+                    dialog.Title = "Choose a custom or portable VS Code executable";
+                    dialog.Filter = "Windows executables (*.exe)|*.exe";
+                    dialog.CheckFileExists = true;
+                    dialog.Multiselect = false;
+                    if (dialog.ShowDialog(this) == DialogResult.OK)
+                    {
+                        VsCodeEdition edition;
+                        string error;
+                        if (!launcher.TryAddCustom(dialog.FileName, out edition, out error))
+                            ShowRuntimeWarning(error);
+                    }
                 }
-                RestoreProjectFocusIfOwned();
+            });
+        }
+
+        private void DispatchLaunchMenuAction(Action action)
+        {
+            launchMenuActionInProgress = true;
+            try
+            {
+                action();
             }
+            finally
+            {
+                launchMenuActionInProgress = false;
+                DeferLaunchMenuCompletion();
+            }
+        }
+
+        private void DeferLaunchMenuCompletion()
+        {
+            if (closing || !IsHandleCreated) return;
+            try
+            {
+                BeginInvoke(new Action(CompleteLaunchMenuInteraction));
+            }
+            catch (InvalidOperationException)
+            {
+            }
+        }
+
+        private void CompleteLaunchMenuInteraction()
+        {
+            if (!launchMenuClosePending || launchMenuActionInProgress) return;
+            bool restoreFocus = !launchHandoffStarted;
+            launchMenuClosePending = false;
+            launchHandoffStarted = false;
+            if (restoreFocus) RestoreProjectFocusIfOwned();
         }
 
         private void RestoreProjectFocusIfOwned()
@@ -598,10 +684,18 @@ namespace CodeWindowTabs
             var active = group.Active;
             int h = group.StripHeight;
             grip.Width = h;
+            newWindowButton.Width = h;
+            newWindowButton.Height = h;
             menuButton.Width = h + 4;
+            menuButton.Height = h;
+            actionButtons.Width = newWindowButton.Width + menuButton.Width;
             if (active == null)
             {
                 if (Width != 500) Width = 500;
+                if (Height != h) Height = h;
+                if (grip.Height != h) grip.Height = h;
+                if (tabs.Height != h) tabs.Height = h;
+                if (actionButtons.Height != h) actionButtons.Height = h;
                 if (!Visible) Show();
                 return;
             }

@@ -34,6 +34,8 @@ namespace CodeWindowTabs
             Run("tab reorder target calculation, identity, and cancellation", TestTabReorder);
             Run("ToolStrip item and captured mouse routes drive tab reorder", TestTabDragEventRouting);
             Run("group menu Help item opens the built-in end-user popup", TestHelpMenu);
+            Run("no-active strip collapses a prior high-DPI layout height", TestNoActiveStripHeight);
+            Run("plus button opens the detected-edition launch menu", TestNewWindowButton);
             if (failures == 0) Console.WriteLine("All Code Window Tabs feature tests passed.");
             else Console.Error.WriteLine(failures + " feature test group(s) failed.");
             return failures == 0 ? 0 : 1;
@@ -997,6 +999,204 @@ namespace CodeWindowTabs
             finally
             {
                 strip.Dispose();
+                Pump();
+            }
+        }
+
+        private static void TestNoActiveStripHeight()
+        {
+            var launcher = new VsCodeLauncher(new TestExecutableStore(new string[0]),
+                delegate(string path) { return false; },
+                delegate(string path) { return false; },
+                delegate(ProcessStartInfo start) { return true; },
+                @"C:\VSCTabs Layout Test\Local AppData",
+                @"C:\VSCTabs Layout Test\Program Files",
+                @"C:\VSCTabs Layout Test\Program Files (x86)");
+            var strip = new TabStrip(delegate { return new List<IntPtr>(); }, launcher);
+            try
+            {
+                strip.Show();
+                Pump();
+                var group = (ProjectGroup)GetField(strip, "group");
+                var grip = (Label)GetField(strip, "grip");
+                var tabs = (ToolStrip)GetField(strip, "tabs");
+                var actions = (FlowLayoutPanel)GetField(strip, "actionButtons");
+                var plus = (Button)GetField(strip, "newWindowButton");
+                var menuButton = (Button)GetField(strip, "menuButton");
+
+                strip.Height = 72;
+                grip.Height = 72;
+                tabs.Height = 72;
+                actions.Height = 72;
+                plus.Height = 72;
+                menuButton.Height = 72;
+                Invoke(strip, "PositionStrip");
+                strip.PerformLayout();
+
+                int height = group.StripHeight;
+                Assert(height == 36 && strip.Height == height &&
+                    grip.Height == height && tabs.Height == height &&
+                    actions.Height == height && plus.Height == height &&
+                    menuButton.Height == height,
+                    "The no-active strip retained a prior high-DPI form or control height.");
+                Assert(actions.Bottom == strip.ClientSize.Height,
+                    "The no-active action panel did not occupy the resulting strip bottom edge.");
+            }
+            finally
+            {
+                strip.Close();
+                Pump();
+                strip.Dispose();
+                Pump();
+            }
+        }
+
+        private static void TestNewWindowButton()
+        {
+            const int wmRightButtonDown = 0x0204;
+            const int wmRightButtonUp = 0x0205;
+            const int mouseButtonRight = 0x0002;
+            string localApplicationData = @"C:\VSCTabs Button Test\Local AppData";
+            string programFiles = @"C:\VSCTabs Button Test\Program Files";
+            string stablePath = Path.Combine(localApplicationData, "Programs",
+                "Microsoft VS Code", "Code.exe");
+            string customPath = @"C:\VSCTabs Button Test\Portable\Code Portable.exe";
+            int starts = 0;
+            bool launchSucceeds = true;
+            ProcessStartInfo started = null;
+            var launcher = new VsCodeLauncher(new TestExecutableStore(new[] { customPath }),
+                delegate(string path)
+                {
+                    return String.Equals(path, stablePath, StringComparison.OrdinalIgnoreCase) ||
+                        String.Equals(path, customPath, StringComparison.OrdinalIgnoreCase);
+                },
+                delegate(string path) { return true; },
+                delegate(ProcessStartInfo start)
+                {
+                    starts++;
+                    started = start;
+                    return launchSucceeds;
+                },
+                localApplicationData, programFiles, programFiles + " (x86)");
+            Rectangle work = Screen.PrimaryScreen.WorkingArea;
+            var projectWindow = new TestWindow("Launch focus - Visual Studio Code",
+                new Rectangle(work.Left + 100, work.Top + 80, 560, 350));
+            var handles = new List<IntPtr> { projectWindow.Handle };
+            var strip = new TabStrip(delegate { return handles; }, launcher);
+            try
+            {
+                strip.Show();
+                Pump();
+                var group = (ProjectGroup)GetField(strip, "group");
+                group.Scan(handles, projectWindow.Handle);
+                Invoke(strip, "RebuildTabs");
+                Invoke(strip, "PositionStrip");
+                Assert(group.Active != null,
+                    "The launch menu test could not establish an active project.");
+                var actions = (FlowLayoutPanel)GetField(strip, "actionButtons");
+                var plus = (Button)GetField(strip, "newWindowButton");
+                var menuButton = (Button)GetField(strip, "menuButton");
+                actions.PerformLayout();
+                Assert(plus.AccessibleName == "New VS Code window",
+                    "The new-window button did not expose an accessible name.");
+                Assert(actions.Controls.IndexOf(plus) + 1 ==
+                    actions.Controls.IndexOf(menuButton) &&
+                    actions.Controls.IndexOf(menuButton) == actions.Controls.Count - 1,
+                    "The plus button was not the control immediately before the group menu.");
+                Assert(plus.Right == menuButton.Left &&
+                    menuButton.Right == actions.ClientSize.Width &&
+                    actions.ClientRectangle.Contains(plus.Bounds) &&
+                    actions.ClientRectangle.Contains(menuButton.Bounds) &&
+                    actions.Right == strip.ClientSize.Width,
+                    "The plus/menu pair was not exactly adjacent, right-aligned, and fully visible.");
+
+                plus.PerformClick();
+                Pump();
+                var launchMenu = (ContextMenuStrip)GetField(strip, "launchMenu");
+                Assert(launchMenu.Visible,
+                    "Clicking the plus button did not show the launch menu.");
+                ToolStripMenuItem stable = launchMenu.Items.OfType<ToolStripMenuItem>().Single(
+                    item => item.Text == "Visual Studio Code");
+                ToolStripMenuItem custom = launchMenu.Items.OfType<ToolStripMenuItem>().Single(
+                    item => item.Text == "Custom VS Code - Code Portable");
+                Assert(stable != null && custom.ToolTipText == customPath,
+                    "The plus launch menu did not include the detected Stable edition.");
+                string[] stableCommands = stable.DropDownItems.OfType<ToolStripMenuItem>()
+                    .Select(item => item.Text).ToArray();
+                Assert(stableCommands.SequenceEqual(new[]
+                    {
+                        "New Window",
+                        "Open Folder..."
+                    }),
+                    "The detected edition submenu did not contain its New Window and Open Folder actions.");
+                Assert(launchMenu.Items.OfType<ToolStripMenuItem>().Any(
+                    item => item.Text == "Choose custom VS Code executable..."),
+                    "The launch menu omitted its custom executable chooser.");
+
+                ToolStripMenuItem newWindow = stable.DropDownItems
+                    .OfType<ToolStripMenuItem>().Single(item => item.Text == "New Window");
+                launchMenu.Close();
+                newWindow.PerformClick();
+                Assert(Native.TryFocus(strip.Handle),
+                    "The successful launch race test could not make the strip the foreground owner.");
+                Pump();
+                Assert(starts == 1 && started != null && started.FileName == stablePath &&
+                    started.Arguments == "--new-window",
+                    "The New Window action did not call the injected launcher successfully.");
+                Assert(Native.GetForegroundWindow() == strip.Handle,
+                    "A successful New Window launch restored the old project's focus after menu close.");
+
+                launchSucceeds = false;
+                plus.PerformClick();
+                Pump();
+                stable = launchMenu.Items.OfType<ToolStripMenuItem>().Single(
+                    item => item.Text == "Visual Studio Code");
+                newWindow = stable.DropDownItems.OfType<ToolStripMenuItem>().Single(
+                    item => item.Text == "New Window");
+                launchMenu.Close();
+                newWindow.PerformClick();
+                Assert(Native.TryFocus(strip.Handle),
+                    "The failed launch race test could not make the strip the foreground owner.");
+                Pump();
+                Assert(starts == 2 && Native.GetForegroundWindow() == projectWindow.Handle,
+                    "A failed New Window launch did not restore the old project's focus.");
+
+                var tabs = (ToolStrip)GetField(strip, "tabs");
+                tabs.PerformLayout();
+                Point blank = Point.Empty;
+                bool foundBlank = false;
+                for (int x = tabs.ClientSize.Width - 2; x >= 0 && !foundBlank; x--)
+                {
+                    Point candidate = new Point(x, tabs.ClientSize.Height / 2);
+                    if (tabs.GetItemAt(candidate) != null ||
+                        tabs.OverflowButton.Visible &&
+                            tabs.OverflowButton.Bounds.Contains(candidate))
+                        continue;
+                    blank = candidate;
+                    foundBlank = true;
+                }
+                Assert(foundBlank, "The right-click launch test could not find blank strip space.");
+                SendMessage(tabs.Handle, wmRightButtonDown, (IntPtr)mouseButtonRight,
+                    MouseLParam(blank));
+                SendMessage(tabs.Handle, wmRightButtonUp, IntPtr.Zero, MouseLParam(blank));
+                Pump();
+                Assert(launchMenu.Visible,
+                    "Right-clicking blank strip space no longer opened the launch menu.");
+                launchMenu.Close();
+                Assert(Native.TryFocus(strip.Handle),
+                    "The cancelled launch test could not make the strip the foreground owner.");
+                Pump();
+                Assert(Native.GetForegroundWindow() == projectWindow.Handle,
+                    "Cancelling the launch menu did not restore the old project's focus.");
+            }
+            finally
+            {
+                ((ContextMenuStrip)GetField(strip, "launchMenu")).Close();
+                strip.Close();
+                Pump();
+                strip.Dispose();
+                Pump();
+                projectWindow.Close();
                 Pump();
             }
         }

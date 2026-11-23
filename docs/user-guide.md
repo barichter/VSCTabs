@@ -24,7 +24,7 @@ New eligible windows normally appear in the strip within about one second.
 | Resize the group | Resize the visible VS Code window. Other managed projects use that size when selected. |
 | Maximize or restore | Double-click the dotted grip, or use the three-dot group menu. |
 | Minimize a group | Minimize the visible VS Code window. Restore it from the Windows taskbar to bring the strip back. |
-| Open another project | Right-click blank strip space, choose a VS Code edition, then select **New Window** or **Open Folder...**. |
+| Open another project | Click the **+** button, or right-click blank strip space, then choose a VS Code edition and select **New Window** or **Open Folder...**. |
 | Release one project | Right-click its tab and choose **Release this window**. The window becomes independent. |
 | Bring released projects back | Open the three-dot menu and choose **Include released windows again**. |
 | Exit the utility | Open the three-dot menu or tray menu and choose **Exit and release all windows**. |
@@ -35,8 +35,8 @@ contains actions for that one project.
 
 ## Opening Visual Studio Code
 
-Right-click blank space on the strip to show the available editions. Each
-detected edition offers:
+Click the **+** button, or right-click blank space on the strip, to show the
+available editions. Each detected edition offers:
 
 - **New Window** - starts another window for that edition.
 - **Open Folder...** - asks for a folder and opens it in a new window.
