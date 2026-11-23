@@ -25,6 +25,8 @@ namespace CodeWindowTabs
             Run("right-click tab menu releases the captured project", TestTabMenuRelease);
             Run("VS Code discovery, custom storage, arguments, and launch failures", TestVsCodeLauncher);
             Run("window transitions retry, foreground settles, and failed focus rolls back", TestAtomicTabSwitch);
+            Run("owned DWM transition leases handle nesting, release, and async placement",
+                TestTransitionSuppression);
             Run("normal, maximized, and minimized windows restore before project selection",
                 TestRestoreTransitions);
             Run("tab reorder target calculation, identity, and cancellation", TestTabReorder);
@@ -593,6 +595,106 @@ namespace CodeWindowTabs
             Assert(Native.TryCapture(handle, out placement) && placement.Show == 2 &&
                 (placement.Flags & 2) != 0,
                 "The regression test did not produce a restore-to-maximized minimized placement.");
+        }
+
+        private static void TestTransitionSuppression()
+        {
+            Rectangle work = Screen.PrimaryScreen.WorkingArea;
+            TestWindow window = new TestWindow("Transition state - Visual Studio Code",
+                new Rectangle(work.Left + 110, work.Top + 95, 560, 350));
+            try
+            {
+                Pump();
+                IntPtr handle = window.Handle;
+                var outer = new Native.TransitionSuppression(handle);
+                try
+                {
+                    Assert(outer.ActivatedBySet,
+                        "DWM transition suppression is unavailable in this environment: " +
+                        outer.ActivationOutcome);
+                    Assert(outer.IsOwned &&
+                        Native.TransitionSuppression.ActiveLeaseCount(handle) == 1,
+                        "The first owned transition suppression lease was not retained.");
+
+                    var nested = new Native.TransitionSuppression(handle);
+                    try
+                    {
+                        Assert(nested.IsOwned &&
+                            Native.TransitionSuppression.ActiveLeaseCount(handle) == 2,
+                            "A nested transition suppression lease did not share ownership.");
+                    }
+                    finally
+                    {
+                        nested.Dispose();
+                    }
+                    Assert(outer.IsOwned &&
+                        Native.TransitionSuppression.ActiveLeaseCount(handle) == 1,
+                        "Disposing a nested lease released the outer transition suppression owner.");
+
+                    Assert(Native.TryMinimize(handle),
+                        "Minimizing with transition suppression did not reach the minimized state.");
+                    Assert(Native.TransitionSuppression.ActiveLeaseCount(handle) == 1,
+                        "Minimize released the enclosing transition suppression owner.");
+                    Assert(Native.TryRestore(handle),
+                        "Restoring with transition suppression did not reach the normal state.");
+                    Assert(Native.TransitionSuppression.ActiveLeaseCount(handle) == 1,
+                        "Restore released the enclosing transition suppression owner.");
+
+                    Native.Placement asynchronous;
+                    Assert(Native.TryCapture(handle, out asynchronous),
+                        "The asynchronous placement test could not capture the window state.");
+                    asynchronous.Flags |= 4;
+                    Assert(Native.TryRestorePlacement(handle, asynchronous),
+                        "Windows rejected an asynchronous placement request.");
+                    Assert(Native.TransitionSuppression.ActiveLeaseCount(handle) == 2,
+                        "Asynchronous placement did not retain transition suppression past its return.");
+                    Assert(Native.WaitForState(delegate
+                    {
+                        return Native.TransitionSuppression.ActiveLeaseCount(handle) == 1;
+                    }, Native.TransitionSuppression.DeferredMaximumMilliseconds / 10 + 20, 10),
+                        "Asynchronous placement did not release suppression after observing its state.");
+                }
+                finally
+                {
+                    outer.Dispose();
+                    outer.Dispose();
+                }
+
+                Assert(!outer.IsOwned &&
+                    Native.TransitionSuppression.ActiveLeaseCount(handle) == 0,
+                    "Final transition suppression disposal left an owned lease active.");
+                Assert(outer.ReleaseAttempts == 1 && outer.ReleasedBySet,
+                    "Final transition suppression disposal did not make exactly one successful " +
+                    "DwmSetWindowAttribute(FALSE) call: " + outer.ReleaseOutcome);
+
+                var bounded = new Native.TransitionSuppression(handle);
+                Stopwatch elapsed = Stopwatch.StartNew();
+                Assert(bounded.ActivatedBySet,
+                    "The bounded async transition test could not activate suppression: " +
+                    bounded.ActivationOutcome);
+                Assert(Native.TransitionSuppression.DeferRelease(
+                    bounded, delegate { return false; }),
+                    "The bounded transition suppression lease could not be deferred.");
+                Assert(Native.TransitionSuppression.ActiveLeaseCount(handle) == 1,
+                    "The bounded async transition lease was not retained.");
+                Assert(Native.WaitForState(delegate
+                {
+                    return Native.TransitionSuppression.ActiveLeaseCount(handle) == 0;
+                }, Native.TransitionSuppression.DeferredMaximumMilliseconds / 10 + 40, 10),
+                    "The bounded async transition lease did not expire.");
+                elapsed.Stop();
+                Assert(elapsed.ElapsedMilliseconds >=
+                    Native.TransitionSuppression.DeferredMaximumMilliseconds - 25,
+                    "The bounded async transition lease released before its maximum duration.");
+                Assert(bounded.ReleasedBySet,
+                    "The bounded async transition lease did not release through DWM: " +
+                    bounded.ReleaseOutcome);
+            }
+            finally
+            {
+                window.Close();
+                Pump();
+            }
         }
 
         private static void TestTabReorder()
