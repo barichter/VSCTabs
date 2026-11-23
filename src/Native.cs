@@ -5,6 +5,7 @@ using System.Drawing;
 using System.IO;
 using System.Runtime.InteropServices;
 using System.Text;
+using System.Threading;
 
 namespace CodeWindowTabs
 {
@@ -140,13 +141,36 @@ namespace CodeWindowTabs
         {
             if (!IsWindow(window)) return false;
             if (!IsIconic(window)) ShowWindow(window, MinNoActivate);
-            return IsWindow(window) && IsIconic(window);
+            return WaitForState(delegate
+            {
+                return IsWindow(window) && IsIconic(window);
+            }, 12, 10);
         }
 
         internal static bool TryRestore(IntPtr window)
         {
             if (!IsWindow(window)) return false;
-            if (IsIconic(window) || IsZoomed(window)) ShowWindow(window, Restore);
+
+            if (IsIconic(window))
+            {
+                ShowWindow(window, Restore);
+                if (!WaitForState(delegate
+                {
+                    return IsWindow(window) && !IsIconic(window);
+                }, 12, 10))
+                    return false;
+            }
+
+            if (IsZoomed(window))
+            {
+                ShowWindow(window, Restore);
+                if (!WaitForState(delegate
+                {
+                    return IsWindow(window) && !IsIconic(window) && !IsZoomed(window);
+                }, 12, 10))
+                    return false;
+            }
+
             return IsWindow(window) && !IsIconic(window) && !IsZoomed(window);
         }
 
@@ -154,7 +178,10 @@ namespace CodeWindowTabs
         {
             if (!IsWindow(window)) return false;
             SetForegroundWindow(window);
-            return GetForegroundWindow() == window;
+            return WaitForState(delegate
+            {
+                return GetForegroundWindow() == window;
+            }, 12, 10);
         }
 
         internal static bool TryRestorePlacement(IntPtr window, Placement placement)
@@ -163,10 +190,15 @@ namespace CodeWindowTabs
             // Asynchronous placement is used only for an unresponsive window. Windows has
             // accepted the requested state, but it cannot be verified until the UI thread runs.
             if ((placement.Flags & 4) != 0) return true;
-            if (placement.Show == 2) return IsIconic(window);
-            if (placement.Show == 3 || (placement.Flags & 2) != 0) return IsZoomed(window);
+            if (placement.Show == 2)
+                return WaitForState(delegate { return IsIconic(window); }, 12, 10);
+            if (placement.Show == 3 || (placement.Flags & 2) != 0)
+                return WaitForState(delegate { return IsZoomed(window); }, 12, 10);
 
-            return !IsIconic(window) && !IsZoomed(window);
+            return WaitForState(delegate
+            {
+                return IsWindow(window) && !IsIconic(window) && !IsZoomed(window);
+            }, 12, 10);
         }
 
         internal static bool TryRestorePlacement(IntPtr window, Placement placement, Rectangle normalBounds)
@@ -176,6 +208,20 @@ namespace CodeWindowTabs
                 (placement.Flags & 2) != 0 || normalBounds.IsEmpty)
                 return true;
             return Place(window, normalBounds);
+        }
+
+        internal static bool WaitForState(Func<bool> state, int attempts, int delayMilliseconds)
+        {
+            if (state == null) throw new ArgumentNullException("state");
+            if (attempts < 1) throw new ArgumentOutOfRangeException("attempts");
+            if (delayMilliseconds < 0)
+                throw new ArgumentOutOfRangeException("delayMilliseconds");
+            for (int attempt = 0; attempt < attempts; attempt++)
+            {
+                if (state()) return true;
+                if (attempt + 1 < attempts) Thread.Sleep(delayMilliseconds);
+            }
+            return false;
         }
 
         internal static Rectangle Bounds(IntPtr window)

@@ -47,6 +47,7 @@ namespace CodeWindowTabs
         private readonly Dictionary<string, string> warningStates = new Dictionary<string, string>();
         private readonly Func<IntPtr, Rectangle, bool> placeWindow;
         private readonly Func<Project, bool> returnWindow;
+        private readonly Func<Project, bool> focusWindow;
         internal Action<string> Warning;
         internal Project Active { get; private set; }
         internal Rectangle Body { get; private set; }
@@ -60,11 +61,20 @@ namespace CodeWindowTabs
             : this(place, ReturnWindow) { }
 
         internal ProjectGroup(Func<IntPtr, Rectangle, bool> place, Func<Project, bool> restore)
+            : this(place, restore, delegate(Project project)
+            {
+                return Native.TryFocus(project.Window);
+            }) { }
+
+        internal ProjectGroup(Func<IntPtr, Rectangle, bool> place, Func<Project, bool> restore,
+            Func<Project, bool> focus)
         {
             if (place == null) throw new ArgumentNullException("place");
             if (restore == null) throw new ArgumentNullException("restore");
+            if (focus == null) throw new ArgumentNullException("focus");
             placeWindow = place;
             returnWindow = restore;
+            focusWindow = focus;
         }
 
         internal int StripHeight
@@ -180,11 +190,22 @@ namespace CodeWindowTabs
             }
             ClearFailure(Operation("place-for-select", next));
 
+            if (focus && !Focus(next))
+            {
+                bool recovered = Native.TryRestorePlacement(next.Window, previous, previousBounds);
+                if (recovered)
+                    ClearFailure(Operation("rollback-focus-select", next));
+                else
+                    ReportFailure(Operation("rollback-focus-select", next), "not-recovered",
+                        "Windows could not restore the requested project after a failed focus handoff. " +
+                        "Use its taskbar window; the previous project remains active.");
+                return;
+            }
+
             Active = next;
             Body = candidateBody;
             Maximized = candidateMax;
             if (!Maximized || useInitial) normalBody = candidateNormal;
-            if (focus) Focus(next);
             if (last != null && last != next && last.Alive && !Native.IsHungAppWindow(last.Window))
                 Minimize(last);
             Changed = true;
@@ -366,7 +387,11 @@ namespace CodeWindowTabs
                     "Restore it from the taskbar or use Alt+Space, Move/Restore.");
             else
                 ClearFailure(Operation("release-restore", project));
-            if (wasActive && Projects.Count > 0) Select(Projects[0], false, true);
+            if (wasActive && Projects.Count > 0)
+            {
+                Select(Projects[0], false, false);
+                FocusActive();
+            }
             if (Projects.Count == 0) { Body = Rectangle.Empty; Maximized = false; }
             Changed = true;
             return restored;
@@ -425,14 +450,14 @@ namespace CodeWindowTabs
         {
             if (project == null || !project.Alive) return false;
             string operation = Operation("focus", project);
-            if (Native.TryFocus(project.Window))
+            if (focusWindow(project))
             {
                 ClearFailure(operation);
                 return true;
             }
             ReportFailure(operation, "not-foreground",
                 "Windows did not give keyboard focus to \"" + ProjectName(project) +
-                "\". Click that VS Code window once or use Alt+Tab; the tab remains selected.");
+                "\". The group kept its valid previous state; activate that VS Code window once, then retry.");
             return false;
         }
 

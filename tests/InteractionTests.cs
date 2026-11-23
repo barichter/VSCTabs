@@ -24,6 +24,9 @@ namespace CodeWindowTabs
             Run("tab release preserves active selection, exclusion, and failure warnings", TestTabRelease);
             Run("right-click tab menu releases the captured project", TestTabMenuRelease);
             Run("VS Code discovery, custom storage, arguments, and launch failures", TestVsCodeLauncher);
+            Run("window transitions retry and failed focus keeps the prior tab visible", TestAtomicTabSwitch);
+            Run("normal, maximized, and minimized windows restore before project selection",
+                TestRestoreTransitions);
             Run("tab reorder target calculation, identity, and cancellation", TestTabReorder);
             Run("ToolStrip item and captured mouse routes drive tab reorder", TestTabDragEventRouting);
             Run("group menu Help item opens the built-in end-user popup", TestHelpMenu);
@@ -400,6 +403,148 @@ namespace CodeWindowTabs
             Assert(checkedPaths.Count == checkedPaths.Distinct(
                 StringComparer.OrdinalIgnoreCase).Count(),
                 "Duplicate installation roots caused duplicate discovery checks.");
+        }
+
+        private static void TestAtomicTabSwitch()
+        {
+            int checks = 0;
+            Assert(Native.WaitForState(delegate
+            {
+                return ++checks == 3;
+            }, 4, 1), "A delayed window state transition was not retried.");
+            Assert(checks == 3, "The state retry completed at an unexpected attempt.");
+
+            Rectangle work = Screen.PrimaryScreen.WorkingArea;
+            TestWindow first = new TestWindow("Atomic focus A - Visual Studio Code",
+                new Rectangle(work.Left + 75, work.Top + 80, 560, 350));
+            TestWindow second = new TestWindow("Atomic focus B - Visual Studio Code",
+                new Rectangle(work.Left + 145, work.Top + 120, 590, 380));
+            try
+            {
+                Pump();
+                int warnings = 0;
+                var handles = new List<IntPtr> { first.Handle, second.Handle };
+                var group = new ProjectGroup(
+                    new Func<IntPtr, Rectangle, bool>(Native.Place),
+                    delegate(Project project)
+                    {
+                        return Native.TryRestorePlacement(project.Window,
+                            project.Original, project.OriginalBounds);
+                    },
+                    delegate(Project project)
+                    {
+                        return project.Window != second.Handle;
+                    });
+                group.Warning = delegate(string message)
+                {
+                    warnings++;
+                    Assert(message.IndexOf("previous", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                        message.IndexOf("focus", StringComparison.OrdinalIgnoreCase) >= 0,
+                        "The failed-focus warning did not explain the preserved previous state.");
+                };
+                group.Scan(handles);
+                Project firstProject = group.Projects.First(p => p.Window == first.Handle);
+                Project secondProject = group.Projects.First(p => p.Window == second.Handle);
+                group.Select(firstProject, false, false);
+                Rectangle validBody = group.Body;
+
+                group.Select(secondProject, false, true);
+                Assert(group.Active == firstProject && group.Body == validBody,
+                    "A failed foreground handoff committed the candidate project.");
+                Assert(!Native.IsIconic(first.Handle),
+                    "A failed foreground handoff minimized the previous active project.");
+                Assert(Native.IsIconic(second.Handle),
+                    "A failed foreground handoff did not restore the candidate's prior minimized state.");
+                Assert(warnings == 1,
+                    "A failed foreground handoff did not produce exactly one actionable warning.");
+                Assert(group.ReleaseAll().Count == 0,
+                    "Atomic focus rollback cleanup could not restore the windows.");
+            }
+            finally
+            {
+                first.Close();
+                second.Close();
+                Pump();
+            }
+        }
+
+        private static void TestRestoreTransitions()
+        {
+            Rectangle work = Screen.PrimaryScreen.WorkingArea;
+            TestWindow first = new TestWindow("Restore A - Visual Studio Code",
+                new Rectangle(work.Left + 65, work.Top + 75, 560, 350));
+            TestWindow second = new TestWindow("Restore B - Visual Studio Code",
+                new Rectangle(work.Left + 140, work.Top + 115, 590, 380));
+            try
+            {
+                Pump();
+                IntPtr secondHandle = second.Handle;
+
+                Assert(Native.TryRestore(secondHandle) &&
+                    !Native.IsIconic(secondHandle) && !Native.IsZoomed(secondHandle),
+                    "An already-normal window did not remain in normal state.");
+
+                second.WindowState = FormWindowState.Maximized;
+                Pump();
+                Assert(Native.WaitForState(delegate { return Native.IsZoomed(secondHandle); }, 12, 10),
+                    "The test window did not become maximized.");
+                Assert(Native.TryRestore(secondHandle) &&
+                    !Native.IsIconic(secondHandle) && !Native.IsZoomed(secondHandle),
+                    "A maximized window did not restore to normal state.");
+
+                second.WindowState = FormWindowState.Minimized;
+                Pump();
+                Assert(Native.WaitForState(delegate { return Native.IsIconic(secondHandle); }, 12, 10),
+                    "The normal test window did not become minimized.");
+                Assert(Native.TryRestore(secondHandle) &&
+                    !Native.IsIconic(secondHandle) && !Native.IsZoomed(secondHandle),
+                    "A minimized normal window did not restore to normal state.");
+
+                MinimizeMaximized(second);
+                Assert(Native.TryRestore(secondHandle) &&
+                    !Native.IsIconic(secondHandle) && !Native.IsZoomed(secondHandle),
+                    "A minimized maximized window did not reach normal state.");
+
+                MinimizeMaximized(second);
+                var group = new ProjectGroup();
+                group.Scan(new List<IntPtr> { first.Handle, secondHandle });
+                Project firstProject = group.Projects.First(p => p.Window == first.Handle);
+                Project secondProject = group.Projects.First(p => p.Window == secondHandle);
+                Assert((secondProject.Original.Flags & 2) != 0,
+                    "The regression setup did not retain the restore-to-maximized placement flag.");
+                group.Select(firstProject, false, false);
+
+                group.Select(secondProject, false, false);
+                Assert(group.Active == secondProject &&
+                    !Native.IsIconic(secondHandle) && !Native.IsZoomed(secondHandle),
+                    "Project selection did not restore a minimized maximized project to normal state.");
+                Assert(Native.IsIconic(first.Handle),
+                    "Project selection did not minimize the previous active project.");
+            }
+            finally
+            {
+                first.Close();
+                second.Close();
+                Pump();
+            }
+        }
+
+        private static void MinimizeMaximized(TestWindow window)
+        {
+            IntPtr handle = window.Handle;
+            window.WindowState = FormWindowState.Maximized;
+            Pump();
+            Assert(Native.WaitForState(delegate { return Native.IsZoomed(handle); }, 12, 10),
+                "The regression test window did not become maximized.");
+            window.WindowState = FormWindowState.Minimized;
+            Pump();
+            Assert(Native.WaitForState(delegate { return Native.IsIconic(handle); }, 12, 10),
+                "The regression test window did not become minimized after maximizing.");
+
+            Native.Placement placement;
+            Assert(Native.TryCapture(handle, out placement) && placement.Show == 2 &&
+                (placement.Flags & 2) != 0,
+                "The regression test did not produce a restore-to-maximized minimized placement.");
         }
 
         private static void TestTabReorder()
