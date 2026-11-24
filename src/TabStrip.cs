@@ -31,9 +31,11 @@ namespace CodeWindowTabs
         private readonly DragGesture tabDrag = new DragGesture(4);
         private Control dragCapture;
         private HelpDialog helpDialog;
+        private Native.WindowLocationMonitor locationMonitor;
         private Project tabDragProject;
         private int tabDragFinalIndex = -1;
         private int tabDropMarkerX = -1;
+        private bool locationUpdatePending;
         private bool launchMenuActionInProgress;
         private bool launchMenuClosePending;
         private bool launchHandoffStarted;
@@ -225,9 +227,29 @@ namespace CodeWindowTabs
             timer.Interval = 100;
             timer.Tick += delegate { UpdateGroup(++ticks % 10 == 0); };
             Shown += delegate { BeginInvoke(new Action(delegate { UpdateGroup(true); timer.Start(); })); };
+            locationMonitor = new Native.WindowLocationMonitor(WindowLocationChanged);
         }
 
         protected override bool ShowWithoutActivation { get { return true; } }
+
+        private void WindowLocationChanged(IntPtr window)
+        {
+            if (closing || !IsHandleCreated || locationUpdatePending ||
+                group.Active == null || window != group.Active.Window) return;
+            locationUpdatePending = true;
+            try
+            {
+                BeginInvoke(new Action(delegate
+                {
+                    locationUpdatePending = false;
+                    if (!closing) UpdateGroup(false);
+                }));
+            }
+            catch (InvalidOperationException)
+            {
+                locationUpdatePending = false;
+            }
+        }
 
         private void ShowHelpDialog()
         {
@@ -745,6 +767,11 @@ namespace CodeWindowTabs
             if (disposing)
             {
                 if (helpDialog != null && !helpDialog.IsDisposed) helpDialog.Close();
+                if (locationMonitor != null)
+                {
+                    locationMonitor.Dispose();
+                    locationMonitor = null;
+                }
                 timer.Dispose();
                 tray.Dispose();
                 menu.Dispose();

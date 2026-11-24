@@ -29,10 +29,18 @@ namespace CodeWindowTabs
         private const int DwmTransitionsForcedDisabled = 3;
         private const int RestoreToMaximized = 2;
         private const int WpfAsyncWindowPlacement = 4;
+        private const uint EventObjectLocationChange = 0x0000800b;
+        private const uint WinEventOutOfContext = 0;
         private const uint NoSize = 1, NoMove = 2, NoZOrder = 4, NoActivate = 16, NoOwnerZOrder = 512;
         private delegate bool EnumProc(IntPtr window, IntPtr data);
+        private delegate void WinEventProc(IntPtr hook, uint eventId, IntPtr window,
+            int objectId, int childId, uint eventThread, uint eventTime);
 
         [DllImport("user32.dll")] private static extern bool EnumWindows(EnumProc callback, IntPtr data);
+        [DllImport("user32.dll")] private static extern IntPtr SetWinEventHook(uint eventMin,
+            uint eventMax, IntPtr module, WinEventProc callback, uint process, uint thread,
+            uint flags);
+        [DllImport("user32.dll")] private static extern bool UnhookWinEvent(IntPtr hook);
         [DllImport("user32.dll")] internal static extern bool IsWindow(IntPtr window);
         [DllImport("user32.dll")] internal static extern bool IsWindowVisible(IntPtr window);
         [DllImport("user32.dll")] internal static extern bool IsIconic(IntPtr window);
@@ -307,6 +315,38 @@ namespace CodeWindowTabs
             if (show == 2 || show == 6 || show == MinNoActivate) return -1;
             if (show == 3) return 1;
             return 0;
+        }
+
+        internal sealed class WindowLocationMonitor : IDisposable
+        {
+            private readonly Action<IntPtr> changed;
+            private readonly WinEventProc callback;
+            private IntPtr hook;
+
+            internal WindowLocationMonitor(Action<IntPtr> onChanged)
+            {
+                if (onChanged == null) throw new ArgumentNullException("onChanged");
+                changed = onChanged;
+                callback = OnWindowEvent;
+                hook = SetWinEventHook(EventObjectLocationChange, EventObjectLocationChange,
+                    IntPtr.Zero, callback, 0, 0, WinEventOutOfContext);
+            }
+
+            internal bool Started { get { return hook != IntPtr.Zero; } }
+
+            private void OnWindowEvent(IntPtr eventHook, uint eventId, IntPtr window,
+                int objectId, int childId, uint eventThread, uint eventTime)
+            {
+                if (objectId == 0 && childId == 0 && window != IntPtr.Zero)
+                    changed(window);
+            }
+
+            public void Dispose()
+            {
+                IntPtr active = hook;
+                hook = IntPtr.Zero;
+                if (active != IntPtr.Zero) UnhookWinEvent(active);
+            }
         }
 
         internal sealed class TransitionSuppression : IDisposable

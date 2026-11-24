@@ -36,6 +36,8 @@ namespace CodeWindowTabs
             Run("group menu Help item opens the built-in end-user popup", TestHelpMenu);
             Run("no-active strip collapses a prior high-DPI layout height", TestNoActiveStripHeight);
             Run("plus button opens the detected-edition launch menu", TestNewWindowButton);
+            Run("window location monitor delivers active-window movement events",
+                TestWindowLocationMonitor);
             if (failures == 0) Console.WriteLine("All Code Window Tabs feature tests passed.");
             else Console.Error.WriteLine(failures + " feature test group(s) failed.");
             return failures == 0 ? 0 : 1;
@@ -1197,6 +1199,49 @@ namespace CodeWindowTabs
                 strip.Dispose();
                 Pump();
                 projectWindow.Close();
+                Pump();
+            }
+        }
+
+        private static void TestWindowLocationMonitor()
+        {
+            Rectangle work = Screen.PrimaryScreen.WorkingArea;
+            TestWindow window = new TestWindow("Location event - Visual Studio Code",
+                new Rectangle(work.Left + 80, work.Top + 85, 560, 350));
+            Native.WindowLocationMonitor monitor = null;
+            try
+            {
+                Pump();
+                IntPtr handle = window.Handle;
+                int events = 0;
+                monitor = new Native.WindowLocationMonitor(delegate(IntPtr moved)
+                {
+                    if (moved == handle) events++;
+                });
+                Assert(monitor.Started, "The Win32 window-location monitor did not start.");
+
+                int before = events;
+                window.Bounds = new Rectangle(window.Left + 24, window.Top + 18,
+                    window.Width, window.Height);
+                for (int attempt = 0; attempt < 20 && events == before; attempt++)
+                    Pump();
+                Assert(events > before,
+                    "Moving a window did not deliver an EVENT_OBJECT_LOCATIONCHANGE callback.");
+
+                monitor.Dispose();
+                Assert(!monitor.Started, "Disposing the location monitor did not unhook it.");
+                Pump();
+                int afterDispose = events;
+                window.Bounds = new Rectangle(window.Left + 16, window.Top,
+                    window.Width, window.Height);
+                for (int attempt = 0; attempt < 3; attempt++) Pump();
+                Assert(events == afterDispose,
+                    "A disposed location monitor continued reporting window movement.");
+            }
+            finally
+            {
+                if (monitor != null) monitor.Dispose();
+                window.Close();
                 Pump();
             }
         }
