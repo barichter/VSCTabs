@@ -26,7 +26,7 @@ Maximize or restore
 
 OPEN ANOTHER PROJECT
 
-Right-click blank strip space, choose a Visual Studio Code edition, and select:
+Click the + button, choose a Visual Studio Code edition, and select:
 
   - New Window
   - Open Folder...
