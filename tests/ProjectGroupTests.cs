@@ -22,6 +22,10 @@ namespace CodeWindowTabs
                 TestSideBySideEntry);
             Run("side-by-side entry reports insufficient height without committing state",
                 TestSideBySideFitWarnings);
+            Run("maximized split restore and drag preserve narrow single-view geometry",
+                TestMaximizedSideBySideNarrowRestore);
+            Run("maximized split derives a valid restore body from a short normal window",
+                TestMaximizedSideBySideShortRestore);
             Run("side-by-side foreground, selection, drag, and maximize transitions remain valid",
                 TestSideBySideTransitions);
             Run("split-member release, close, and external invalidation repair the group",
@@ -449,6 +453,126 @@ namespace CodeWindowTabs
             }
         }
 
+        private static void TestMaximizedSideBySideNarrowRestore()
+        {
+            Rectangle work = Screen.PrimaryScreen.WorkingArea;
+            TestWindow first = new TestWindow("Split narrow maximized A - Visual Studio Code",
+                NarrowBounds(work, 75, 70));
+            TestWindow second = new TestWindow("Split narrow maximized B - Visual Studio Code",
+                WideBounds(work, 145, 120));
+            try
+            {
+                Pump();
+                var group = new ProjectGroup();
+                group.Scan(new List<IntPtr> { first.Handle, second.Handle }, first.Handle);
+                Project left = group.Projects.First(p => p.Window == first.Handle);
+                Project right = group.Projects.First(p => p.Window == second.Handle);
+                Rectangle singleNormal = group.Body;
+                Assert(singleNormal.Width < 600,
+                    "The narrow-width regression did not start below the split minimum.");
+
+                group.ToggleMaximize();
+                Assert(group.Maximized && group.Body.Width >= 600,
+                    "The narrow group could not enter maximized mode with a wide shared body.");
+                Assert(group.OpenSideBySide(right),
+                    "A maximized narrow group could not enter side-by-side mode.");
+                group.ToggleMaximize();
+                Assert(group.IsSideBySide && !group.Maximized &&
+                    group.Body.Width >= 600 && group.Body.Height >= 180,
+                    "Restoring a maximized narrow split did not produce a valid split body.");
+                AssertSplit(group, left, right);
+                AssertBodyFitsWorkingArea(group, group.Body);
+                Rectangle splitNormal = group.Body;
+
+                group.ToggleMaximize();
+                Assert(group.IsSideBySide && group.Maximized,
+                    "The narrow split could not be maximized before its regression drag.");
+                Point offset = new Point(12, 8);
+                Point cursor = new Point(splitNormal.Left + offset.X + 28,
+                    splitNormal.Top - group.StripHeight + offset.Y + 19);
+                group.DragTo(cursor, offset);
+                Assert(group.IsSideBySide && !group.Maximized &&
+                    group.Body.Width == splitNormal.Width &&
+                    group.Body.Height == splitNormal.Height &&
+                    group.Body.X == splitNormal.X + 28 &&
+                    group.Body.Y == splitNormal.Y + 19,
+                    "Dragging a maximized narrow split did not reuse its valid split body.");
+                AssertSplit(group, left, right);
+
+                group.ToggleMaximize();
+                Assert(group.IsSideBySide && group.Maximized,
+                    "The moved split could not be maximized before returning to one project.");
+                group.Select(left, false, false);
+                Assert(!group.IsSideBySide && group.Maximized,
+                    "Exiting the maximized split did not retain maximized single-view state.");
+                group.ToggleMaximize();
+                Assert(!group.Maximized && group.Body == singleNormal &&
+                    BoundsEqual(Native.Bounds(left.Window), singleNormal, 1),
+                    "The maximized split replaced the original narrow single-view restore body.");
+                Assert(group.ReleaseAll().Count == 0,
+                    "The narrow maximized-split test could not restore its windows.");
+            }
+            finally
+            {
+                first.Close();
+                second.Close();
+                Pump();
+            }
+        }
+
+        private static void TestMaximizedSideBySideShortRestore()
+        {
+            Rectangle work = Screen.PrimaryScreen.WorkingArea;
+            Rectangle initial = WideBounds(work, 70, 70);
+            TestWindow first = new TestWindow("Split short maximized A - Visual Studio Code",
+                initial);
+            TestWindow second = new TestWindow("Split short maximized B - Visual Studio Code",
+                WideBounds(work, 140, 115));
+            try
+            {
+                Pump();
+                var group = new ProjectGroup();
+                group.Scan(new List<IntPtr> { first.Handle, second.Handle }, first.Handle);
+                Project left = group.Projects.First(p => p.Window == first.Handle);
+                Project right = group.Projects.First(p => p.Window == second.Handle);
+                first.Bounds = new Rectangle(group.Body.X, group.Body.Y, group.Body.Width, 170);
+                Pump();
+                group.Observe();
+                Rectangle singleNormal = group.Body;
+                Assert(singleNormal.Width >= 600 && singleNormal.Height < 180,
+                    "The short-height regression did not start with a valid width and short body.");
+
+                group.ToggleMaximize();
+                Assert(group.Maximized && group.OpenSideBySide(right),
+                    "A maximized group with a short normal body could not enter split mode.");
+                group.ToggleMaximize();
+                Assert(group.IsSideBySide && !group.Maximized &&
+                    group.Body.Width >= 600 && group.Body.Height >= 180,
+                    "Restoring the short maximized split reused its undersized normal body.");
+                AssertSplit(group, left, right);
+                AssertBodyFitsWorkingArea(group, group.Body);
+
+                group.ToggleMaximize();
+                group.Select(left, false, false);
+                Assert(!group.IsSideBySide && group.Maximized,
+                    "Exiting the short maximized split did not retain single-view maximize state.");
+                group.ToggleMaximize();
+                Rectangle expectedSingleRestore = new Rectangle(singleNormal.X, singleNormal.Y,
+                    singleNormal.Width, Math.Max(180, singleNormal.Height));
+                Assert(!group.Maximized && group.Body == expectedSingleRestore &&
+                    BoundsEqual(Native.Bounds(left.Window), expectedSingleRestore, 1),
+                    "Returning from the short split changed single-view restore semantics.");
+                Assert(group.ReleaseAll().Count == 0,
+                    "The short maximized-split test could not restore its windows.");
+            }
+            finally
+            {
+                first.Close();
+                second.Close();
+                Pump();
+            }
+        }
+
         private static void TestSideBySideRecovery()
         {
             Rectangle work = Screen.PrimaryScreen.WorkingArea;
@@ -644,6 +768,14 @@ namespace CodeWindowTabs
                 Math.Abs(first.Top - second.Top) <= tolerance &&
                 Math.Abs(first.Right - second.Right) <= tolerance &&
                 Math.Abs(first.Bottom - second.Bottom) <= tolerance;
+        }
+
+        private static void AssertBodyFitsWorkingArea(ProjectGroup group, Rectangle body)
+        {
+            Rectangle work = Screen.FromRectangle(body).WorkingArea;
+            Assert(body.Left >= work.Left && body.Right <= work.Right &&
+                body.Top >= work.Top + group.StripHeight && body.Bottom <= work.Bottom,
+                "The derived split restore body was not clamped to its screen working area.");
         }
 
         private static Rectangle WideBounds(Rectangle work, int xOffset, int yOffset)

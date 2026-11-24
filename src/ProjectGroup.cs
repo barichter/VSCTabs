@@ -67,6 +67,7 @@ namespace CodeWindowTabs
         internal Rectangle Body { get; private set; }
         internal bool Maximized { get; private set; }
         private Rectangle normalBody;
+        private Rectangle sideBySideNormalBody;
         internal bool Changed { get; set; }
         internal bool IsSideBySide
         {
@@ -348,6 +349,16 @@ namespace CodeWindowTabs
             }
             ClearFailure(SideBySideSizeOperation);
 
+            Rectangle candidateNormalBody = Maximized ?
+                FitSideBySideNormal(normalBody.IsEmpty ? Body : normalBody, Body) : Body;
+            if (!CanFitSideBySide(candidateNormalBody))
+            {
+                ReportFailure("open-side-by-side-normal", "too-narrow",
+                    "Windows cannot provide a valid side-by-side restore size on this monitor. " +
+                    "Move the group or make the available workspace larger, then try again.");
+                return false;
+            }
+
             List<WindowSnapshot> previous;
             if (!TryCapture(Projects.Where(project => project == Active || project == right ||
                 !Native.IsIconic(project.Window)), out previous, "open-side-by-side-capture",
@@ -385,8 +396,10 @@ namespace CodeWindowTabs
 
             SideBySideLeft = Active;
             SideBySideRight = right;
+            sideBySideNormalBody = candidateNormalBody;
             ClearFailure("open-side-by-side-capture");
             ClearFailure("open-side-by-side-place");
+            ClearFailure("open-side-by-side-normal");
             Changed = true;
             return true;
         }
@@ -454,6 +467,19 @@ namespace CodeWindowTabs
                 Math.Max(MinimumPaneHeight, work.Height - strip));
             return new Rectangle(Math.Max(work.Left, Math.Min(body.X, work.Right - width)),
                 Math.Max(work.Top + strip, Math.Min(body.Y, work.Bottom - height)), width, height);
+        }
+
+        private Rectangle FitSideBySideNormal(Rectangle body, Rectangle screenBody)
+        {
+            Rectangle work = Screen.FromRectangle(screenBody).WorkingArea;
+            int strip = StripHeight;
+            int width = Math.Min(Math.Max(MinimumPaneWidth * 2, body.Width), work.Width);
+            int availableHeight = work.Height - strip;
+            int height = Math.Min(Math.Max(MinimumPaneHeight, body.Height), availableHeight);
+            int right = work.Right - width;
+            int bottom = work.Bottom - height;
+            return new Rectangle(Math.Max(work.Left, Math.Min(body.X, right)),
+                Math.Max(work.Top + strip, Math.Min(body.Y, bottom)), width, height);
         }
 
         internal void Observe()
@@ -564,7 +590,7 @@ namespace CodeWindowTabs
             if (Active == null || !Active.Alive) return;
             if (IsSideBySide)
             {
-                Rectangle candidateBody = !Maximized ? Body : normalBody;
+                Rectangle candidateBody = !Maximized ? Body : sideBySideNormalBody;
                 var splitCandidate = Fit(candidateBody, !Maximized);
                 if (!CanFitSideBySide(splitCandidate))
                 {
@@ -577,7 +603,7 @@ namespace CodeWindowTabs
                     "Windows could not " + (!Maximized ? "maximize" : "restore") +
                     " the two side-by-side panes."))
                     return;
-                if (!Maximized) normalBody = candidateBody;
+                if (!Maximized) sideBySideNormalBody = candidateBody;
                 Maximized = !Maximized;
                 Body = splitCandidate;
                 ClearFailure("split-toggle-maximize");
@@ -616,7 +642,7 @@ namespace CodeWindowTabs
             if (Active == null || !Active.Alive) return;
             if (IsSideBySide)
             {
-                var splitBaseBody = Maximized ? Fit(normalBody, false) : Body;
+                var splitBaseBody = Maximized ? sideBySideNormalBody : Body;
                 var splitCandidate = new Rectangle(
                     point.X - Math.Min(offset.X, splitBaseBody.Width - 24),
                     point.Y - offset.Y + StripHeight, splitBaseBody.Width, splitBaseBody.Height);
@@ -625,7 +651,7 @@ namespace CodeWindowTabs
                     return;
                 Maximized = false;
                 Body = splitCandidate;
-                normalBody = Body;
+                sideBySideNormalBody = Body;
                 ClearFailure("split-drag-place");
                 Changed = true;
                 return;
@@ -954,6 +980,7 @@ namespace CodeWindowTabs
         {
             SideBySideLeft = null;
             SideBySideRight = null;
+            sideBySideNormalBody = Rectangle.Empty;
         }
 
         private sealed class WindowSnapshot
