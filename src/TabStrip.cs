@@ -23,6 +23,8 @@ namespace CodeWindowTabs
         private readonly ToolTip tips = new ToolTip();
         private readonly ToolStripMenuItem maximize = new ToolStripMenuItem();
         private readonly ToolStripMenuItem release = new ToolStripMenuItem("Release selected window");
+        private readonly ToolStripMenuItem openSideBySide =
+            new ToolStripMenuItem("Open side by side");
         private readonly ToolStripMenuItem releaseTab = new ToolStripMenuItem("Release this window");
         private readonly Font tabFont = new Font("Segoe UI", 9F);
         private readonly DragGesture groupDrag = new DragGesture(4);
@@ -180,20 +182,35 @@ namespace CodeWindowTabs
                 if (project != null && group.Projects.Contains(project)) group.Release(project);
                 releaseTab.Tag = null;
                 tabMenu.Close();
+                BeginInvoke(new Action(delegate { UpdateGroup(false); }));
             };
+            openSideBySide.Click += delegate
+            {
+                Project project = openSideBySide.Tag as Project;
+                if (project != null) group.OpenSideBySide(project);
+                openSideBySide.Tag = null;
+                tabMenu.Close();
+                BeginInvoke(new Action(delegate { UpdateGroup(false); }));
+            };
+            tabMenu.Items.Add(openSideBySide);
             tabMenu.Items.Add(releaseTab);
             tabMenu.Closed += delegate
             {
                 if (tabs.OverflowButton.DropDown.Visible)
                     tabs.OverflowButton.DropDown.Close();
-                BeginInvoke(new Action(delegate { UpdateGroup(false); }));
                 RestoreProjectFocusIfOwned();
             };
 
             tray.Icon = SystemIcons.Application;
             tray.Text = Text + " " + Application.ProductVersion;
             tray.ContextMenuStrip = menu;
-            tray.DoubleClick += delegate { if (group.Active == null) Show(); else group.Select(group.Active, false, true); PositionStrip(); };
+            tray.DoubleClick += delegate
+            {
+                if (group.Active == null) Show();
+                else if (group.IsSideBySide) group.FocusActive();
+                else group.Select(group.Active, false, true);
+                PositionStrip();
+            };
             tray.Visible = true;
             timer.Interval = 100;
             timer.Tick += delegate { UpdateGroup(++ticks % 10 == 0); };
@@ -206,7 +223,7 @@ namespace CodeWindowTabs
         private void WindowLocationChanged(IntPtr window)
         {
             if (closing || !IsHandleCreated || locationUpdatePending ||
-                group.Active == null || window != group.Active.Window) return;
+                !group.IsLayoutWindow(window)) return;
             locationUpdatePending = true;
             try
             {
@@ -629,7 +646,7 @@ namespace CodeWindowTabs
                     tab.ToolTipText = project.Title;
                     tab.DisplayStyle = ToolStripItemDisplayStyle.Text;
                     tab.ForeColor = Color.WhiteSmoke;
-                    tab.Checked = project == group.Active;
+                    tab.Checked = project == group.Active || group.IsSplitMember(project);
                     tab.Margin = new Padding(1, 2, 1, 1);
                     tab.Padding = new Padding(8, 0, 8, 0);
                     tab.Tag = project;
@@ -655,6 +672,8 @@ namespace CodeWindowTabs
                     tab.MouseUp += delegate(object sender, MouseEventArgs e)
                     {
                         if (e.Button != MouseButtons.Right) return;
+                        openSideBySide.Tag = project;
+                        openSideBySide.Enabled = group.CanOpenSideBySide(project);
                         releaseTab.Tag = project;
                         releaseTab.Enabled = project.Alive && group.Projects.Contains(project);
                         tabMenu.Show(Cursor.Position);

@@ -3,7 +3,8 @@
 Code Window Tabs gives your open Visual Studio Code project windows one shared
 tab strip. Each tab represents a live VS Code window, so selecting a tab brings
 that project's editors, Explorer, terminal, and chat into view without merging or
-changing the project itself.
+changing the project itself. You can also pair the current project with one
+other tab in a fixed two-pane side-by-side view.
 
 ## Before you start
 
@@ -40,12 +41,13 @@ of both the executable and checksum is trusted. You can instead build
 
 | Task | How to do it |
 | --- | --- |
-| Select a project | Click its tab. |
+| Select a project | Click its tab. While side by side is open, this exits split and leaves only the selected project visible. |
+| Open two projects | Right-click a non-active tab and choose **Open side by side**. The current project is on the left and the captured tab is on the right. |
 | Reorder projects | Drag a visible tab until the blue insertion line appears. A short click still selects the tab. |
 | Move the group | Drag the dotted grip, or drag blank space on the strip. |
 | Resize the group | Resize the visible VS Code window. Other managed projects use that size when selected. |
-| Maximize or restore | Double-click the dotted grip, or use the three-dot group menu. |
-| Minimize a group | Minimize the visible VS Code window. Restore it from the Windows taskbar to bring the strip back. |
+| Maximize or restore | Double-click the dotted grip, or use the three-dot group menu. A split pair maximizes and restores as one shared group. |
+| Minimize a group | Minimize the visible VS Code window in single-window mode. Minimizing either split member exits side by side and keeps a valid survivor visible when possible. |
 | Open another project | Click the **+** button after the project tabs, then choose a VS Code edition and select **New Window** or **Open Folder...**. |
 | Release one project | Right-click its tab and choose **Release this window**. The window becomes independent. |
 | Bring released projects back | Open the three-dot menu and choose **Include released windows again**. |
@@ -54,6 +56,27 @@ of both the executable and checksum is trusted. You can instead build
 
 The three-dot button contains actions for the whole group. Right-clicking a tab
 contains actions for that one project.
+
+## Side by side
+
+Right-click a tab other than the active one and choose **Open side by side**. The
+active project opens on the left, the captured project opens on the right, and the
+two panes occupy equal halves of the shared group body. The tab strip spans both
+panes. Both member tabs are checked, and other managed projects remain minimized.
+
+Focusing either pane with Alt+Tab, the taskbar, or a direct click keeps the pair
+open and makes that pane the active focus leader. A normal click on either member
+or on a third tab exits split and selects only that project. Closing or releasing
+either member, or externally minimizing, maximizing, moving, or otherwise
+invalidating it, safely returns the group to a single-project state. Releasing a
+member keeps the survivor active when possible.
+
+The layout is intentionally fixed: exactly two panes, no divider or ratio control,
+no persistence, and no detach. The combined body must be at least 600 pixels wide
+to provide two 300-pixel panes. **Open side by side** is disabled when the group is
+already split or the target is the active or invalid tab. A valid target on a
+too-narrow body remains actionable so the utility can explain the width problem;
+widen the group and retry after that warning.
 
 ## Opening Visual Studio Code
 
@@ -72,13 +95,17 @@ running, VS Code may reuse its existing process.
 
 ## What grouping does
 
-- The selected project is visible.
+- In normal mode, the selected project is visible.
+- In side-by-side mode, exactly two managed projects are visible in equal panes
+  beneath one shared strip.
 - Other managed VS Code project windows stay open and minimized.
 - Group members continue to appear separately in the Windows task switcher.
 - Activating a managed project from the taskbar or Alt+Tab selects its tab.
 - Activating another application does not change the selected VS Code project.
 - A released project is excluded from grouping and minimization until it is
   included again.
+- Side-by-side move, maximize/restore, and exit operations attempt both windows as
+  one transaction and roll both back if a placement cannot complete.
 
 The utility runs with your current Windows privileges. It does not request
 administrator access, install hooks, inject into VS Code, change VS Code
@@ -130,6 +157,16 @@ in supported locations are guaranteed to be discovered.
   executable...** again.
 - Use a detected Stable or Insiders entry to confirm VS Code itself can launch.
 
+### Open side by side is disabled or a pane cannot be placed
+
+- Widen the VS Code group so its shared body is at least 600 pixels wide, giving
+  each pane at least 300 pixels.
+- Select a normal managed tab other than the active tab, right-click it, and retry.
+- Use a normal tab click to leave split if it is already open.
+- If Windows reports a placement or restore problem, bring the affected VS Code
+  window forward from the taskbar and retry. The utility attempts to restore both
+  panes to their previous state before reporting the failure.
+
 ### Help does not open
 
 Help is built into Code Window Tabs and does not require a browser or network
@@ -153,5 +190,7 @@ obtain both files from a source you trust.
 - Does not group other applications or windows owned by other users/sessions.
 - Windows focus, Snap, z-order, DPI scaling, and placement remain subject to
   Windows and VS Code behavior.
+- Side by side has exactly two fixed equal panes. It has no divider, adjustable
+  ratio, third pane, saved layout, or detach operation.
 - Help is contained in the executable and does not open the network or send
   project and window data.

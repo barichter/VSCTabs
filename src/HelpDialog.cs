@@ -11,7 +11,8 @@ namespace CodeWindowTabs
 COMMON CONTROLS
 
 Select a project
-  Click its tab.
+  Click its tab. A normal tab click exits side-by-side mode and leaves only that
+  project selected.
 
 Reorder projects
   Drag a visible tab until the blue insertion line appears. A short click still
@@ -19,10 +20,25 @@ Reorder projects
 
 Move and resize
   Drag the dotted grip or blank strip space to move the group. Resize the visible
-  VS Code window to change the shared size.
+  VS Code window in single-window mode to change the shared size. A group move
+  moves both side-by-side panes together.
 
 Maximize or restore
-  Double-click the dotted grip, or use the three-dot group menu.
+  Double-click the dotted grip, or use the three-dot group menu. A side-by-side
+  pair maximizes and restores as one shared group.
+
+OPEN SIDE BY SIDE
+
+Right-click a non-active project tab and choose Open side by side. The active
+project is placed on the left, the captured tab on the right, and the tab strip
+spans both equal panes. Both member tabs are checked; other managed projects stay
+minimized.
+
+The shared body must be at least 600 pixels wide so each pane receives at least
+300 pixels. The layout has exactly two fixed panes with no divider, ratio,
+persistence, or detach. Clicking any managed tab exits split. Closing, releasing,
+or externally minimizing, maximizing, or moving either member also returns to a
+valid single-project state.
 
 OPEN ANOTHER PROJECT
 
@@ -62,6 +78,10 @@ TROUBLESHOOTING
 - If a tab behaves independently, use Include released windows again.
 - If focus or placement is rejected, activate or move that VS Code window once,
   then retry.
+- If Open side by side is disabled, choose a different non-active valid tab or
+  leave an existing split. If its width warning appears, widen the group beyond
+  600 usable pixels. After a pane placement warning, restore the affected window
+  from the taskbar and retry.
 - If a custom launch fails, confirm the executable still exists or choose it again.
 - If Windows displays an unknown-publisher warning, the executable is currently
   unsigned. Use only a binary whose origin you trust.

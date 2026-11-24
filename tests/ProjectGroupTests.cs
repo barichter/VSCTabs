@@ -18,6 +18,14 @@ namespace CodeWindowTabs
             Application.SetCompatibleTextRenderingDefault(false);
             Run("group discovery, switching, release, reinclude, geometry, and restoration", TestGroupLifecycle);
             Run("failed placement preserves the valid group state and warning is deduplicated", TestFailedPlacement);
+            Run("side-by-side entry validates targets, enforces width, and creates equal panes",
+                TestSideBySideEntry);
+            Run("side-by-side foreground, selection, drag, and maximize transitions remain valid",
+                TestSideBySideTransitions);
+            Run("split-member release, close, and external invalidation repair the group",
+                TestSideBySideRecovery);
+            Run("failed side-by-side placement rolls back and ReleaseAll restores split windows",
+                TestSideBySideRollback);
             if (failures == 0) Console.WriteLine("All Code Window Tabs tests passed.");
             else Console.Error.WriteLine(failures + " test group(s) failed.");
             return failures == 0 ? 0 : 1;
@@ -205,12 +213,411 @@ namespace CodeWindowTabs
             }
         }
 
+        private static void TestSideBySideEntry()
+        {
+            Rectangle work = Screen.PrimaryScreen.WorkingArea;
+            TestWindow first = new TestWindow("Split entry A - Visual Studio Code",
+                WideBounds(work, 55, 65));
+            TestWindow second = new TestWindow("Split entry B - Visual Studio Code",
+                WideBounds(work, 115, 105));
+            TestWindow third = new TestWindow("Split entry C - Visual Studio Code",
+                WideBounds(work, 175, 145));
+            TestWindow unrelated = new TestWindow("Split unmanaged - Visual Studio Code",
+                WideBounds(work, 235, 185));
+            try
+            {
+                Pump();
+                var handles = new List<IntPtr> { first.Handle, second.Handle, third.Handle };
+                var group = new ProjectGroup();
+                group.Scan(handles, first.Handle);
+                Project left = group.Projects.First(p => p.Window == first.Handle);
+                Project right = group.Projects.First(p => p.Window == second.Handle);
+                Project nonMember = group.Projects.First(p => p.Window == third.Handle);
+                group.Select(left, false, false);
+
+                Native.Placement unmanagedPlacement;
+                Assert(Native.TryCapture(unrelated.Handle, out unmanagedPlacement),
+                    "The unmanaged-target test could not capture its native window.");
+                Project unmanaged = new Project(unrelated.Handle, unmanagedPlacement);
+                Assert(!group.CanOpenSideBySide(left) &&
+                    !group.CanOpenSideBySide(unmanaged) &&
+                    !group.OpenSideBySide(left) &&
+                    !group.OpenSideBySide(unmanaged),
+                    "Side-by-side entry accepted the active or an unmanaged project.");
+                var empty = new ProjectGroup();
+                Assert(!empty.CanOpenSideBySide(unmanaged) &&
+                    !empty.OpenSideBySide(unmanaged),
+                    "Side-by-side entry did not require an active managed project.");
+                Assert(group.CanOpenSideBySide(right),
+                    "A distinct active/target pair was incorrectly rejected.");
+                Assert(group.OpenSideBySide(right), "A valid side-by-side pair could not open.");
+                AssertSplit(group, left, right);
+                Assert(Native.IsIconic(nonMember.Window),
+                    "A non-member remained visible after side-by-side entry.");
+                Assert(!group.CanOpenSideBySide(nonMember) && !group.OpenSideBySide(nonMember),
+                    "Side-by-side entry was allowed while a pair was already open.");
+
+                group.FollowForeground(right.Window);
+                Assert(group.Active == right && group.IsSideBySide &&
+                    !Native.IsIconic(left.Window) && !Native.IsIconic(right.Window),
+                    "Foreground activation of a split pane changed or collapsed the pair.");
+                Assert(group.IsLayoutWindow(left.Window) && group.IsLayoutWindow(right.Window),
+                    "The shared layout did not monitor both split panes.");
+
+                Assert(group.ReleaseAll().Count == 0,
+                    "The side-by-side entry test could not restore healthy windows.");
+
+                TestWindow narrowFirst = new TestWindow("Split narrow A - Visual Studio Code",
+                    NarrowBounds(work, 70, 75));
+                TestWindow narrowSecond = new TestWindow("Split narrow B - Visual Studio Code",
+                    NarrowBounds(work, 130, 115));
+                try
+                {
+                    Pump();
+                    int warnings = 0;
+                    var narrow = new ProjectGroup();
+                    narrow.Warning = delegate { warnings++; };
+                    narrow.Scan(new List<IntPtr> { narrowFirst.Handle, narrowSecond.Handle },
+                        narrowFirst.Handle);
+                    Project target = narrow.Projects.First(p => p.Window == narrowSecond.Handle);
+                    Assert(narrow.CanOpenSideBySide(target),
+                        "A valid target was not left actionable for the narrow-width warning.");
+                    Assert(!narrow.OpenSideBySide(target) && !narrow.OpenSideBySide(target) &&
+                        warnings == 1,
+                        "A narrow side-by-side rejection did not produce one deduplicated warning.");
+                    Assert(narrow.Projects.Count == 2 && !narrow.IsSideBySide,
+                        "A narrow rejection corrupted managed group state.");
+                    Assert(narrow.ReleaseAll().Count == 0,
+                        "The narrow rejection test could not restore its windows.");
+                }
+                finally
+                {
+                    narrowFirst.Close();
+                    narrowSecond.Close();
+                    Pump();
+                }
+            }
+            finally
+            {
+                first.Close();
+                second.Close();
+                third.Close();
+                unrelated.Close();
+                Pump();
+            }
+        }
+
+        private static void TestSideBySideTransitions()
+        {
+            Rectangle work = Screen.PrimaryScreen.WorkingArea;
+            TestWindow first = new TestWindow("Split transition A - Visual Studio Code",
+                WideBounds(work, 60, 70));
+            TestWindow second = new TestWindow("Split transition B - Visual Studio Code",
+                WideBounds(work, 120, 110));
+            TestWindow third = new TestWindow("Split transition C - Visual Studio Code",
+                WideBounds(work, 180, 150));
+            try
+            {
+                Pump();
+                var group = new ProjectGroup();
+                group.Scan(new List<IntPtr> { first.Handle, second.Handle, third.Handle },
+                    first.Handle);
+                Project a = group.Projects.First(p => p.Window == first.Handle);
+                Project b = group.Projects.First(p => p.Window == second.Handle);
+                Project c = group.Projects.First(p => p.Window == third.Handle);
+                group.Select(a, false, false);
+
+                Assert(group.OpenSideBySide(b), "The transition test could not enter split mode.");
+                Rectangle beforeDrag = group.Body;
+                Point offset = new Point(14, 7);
+                Point cursor = new Point(beforeDrag.Left + offset.X + 32,
+                    beforeDrag.Top - group.StripHeight + offset.Y + 21);
+                group.DragTo(cursor, offset);
+                Assert(!group.Maximized && group.Body.X == beforeDrag.X + 32 &&
+                    group.Body.Y == beforeDrag.Y + 21,
+                    "Dragging the split group did not move the shared body.");
+                AssertSplit(group, a, b);
+
+                Rectangle normal = group.Body;
+                group.ToggleMaximize();
+                Assert(group.IsSideBySide && group.Maximized,
+                    "Maximizing the split group did not retain split state.");
+                AssertSplit(group, a, b);
+                group.ToggleMaximize();
+                Assert(group.IsSideBySide && !group.Maximized && group.Body == normal,
+                    "Restoring the split group did not recover the prior equal panes.");
+                AssertSplit(group, a, b);
+
+                group.Select(a, false, false);
+                AssertSingle(group, a, b, c);
+                Assert(group.OpenSideBySide(b), "The left split member could not reopen the pair.");
+                group.Select(b, false, false);
+                AssertSingle(group, b, a, c);
+                Assert(group.OpenSideBySide(a), "The right split member could not reopen the pair.");
+                group.Select(c, false, false);
+                AssertSingle(group, c, a, b);
+                Assert(group.ReleaseAll().Count == 0,
+                    "The transition test could not restore its windows.");
+            }
+            finally
+            {
+                first.Close();
+                second.Close();
+                third.Close();
+                Pump();
+            }
+        }
+
+        private static void TestSideBySideRecovery()
+        {
+            Rectangle work = Screen.PrimaryScreen.WorkingArea;
+            TestWindow first = new TestWindow("Split release A - Visual Studio Code",
+                WideBounds(work, 55, 65));
+            TestWindow second = new TestWindow("Split release B - Visual Studio Code",
+                WideBounds(work, 115, 105));
+            TestWindow third = new TestWindow("Split release C - Visual Studio Code",
+                WideBounds(work, 175, 145));
+            var handles = new List<IntPtr> { first.Handle, second.Handle, third.Handle };
+            try
+            {
+                Pump();
+                Rectangle originalFirst = Native.Bounds(first.Handle);
+                var group = new ProjectGroup();
+                group.Scan(handles, first.Handle);
+                Project a = group.Projects.First(p => p.Window == first.Handle);
+                Project b = group.Projects.First(p => p.Window == second.Handle);
+                Project c = group.Projects.First(p => p.Window == third.Handle);
+                group.Select(a, false, false);
+
+                Assert(group.OpenSideBySide(b), "The release test could not enter split mode.");
+                Assert(group.Release(a) && !group.IsSideBySide && group.Active == b,
+                    "Releasing the active split member did not retain the survivor.");
+                Assert(!Native.IsIconic(first.Handle) && BoundsEqual(Native.Bounds(first.Handle),
+                    originalFirst, 1), "The released active pane was not restored independently.");
+                AssertSingle(group, b, c);
+
+                group.AllowReleased();
+                group.Scan(handles, b.Window);
+                a = group.Projects.First(p => p.Window == first.Handle);
+                group.Select(b, false, false);
+                Assert(group.OpenSideBySide(a), "The inactive release test could not reopen split.");
+                Assert(group.Release(a) && !group.IsSideBySide && group.Active == b,
+                    "Releasing the inactive split member changed the valid survivor.");
+                Assert(!Native.IsIconic(first.Handle) && BoundsEqual(Native.Bounds(first.Handle),
+                    originalFirst, 1), "The released inactive pane retained group geometry.");
+                AssertSingle(group, b, c);
+
+                group.AllowReleased();
+                group.Scan(handles, b.Window);
+                a = group.Projects.First(p => p.Window == first.Handle);
+                group.Select(a, false, false);
+                Assert(group.OpenSideBySide(b), "The external invalidation test could not open.");
+                first.WindowState = FormWindowState.Minimized;
+                Pump();
+                group.Observe();
+                Assert(!group.IsSideBySide && group.Active == b &&
+                    !Native.IsIconic(second.Handle),
+                    "Minimizing the active split pane did not promote its visible partner.");
+
+                Assert(group.OpenSideBySide(a), "The moved-pane test could not reopen split.");
+                TestWindow moved = group.Active.Window == first.Handle ? second : first;
+                moved.Bounds = new Rectangle(moved.Left + 23, moved.Top + 17,
+                    moved.Width, moved.Height);
+                Pump();
+                group.Observe();
+                Assert(!group.IsSideBySide && group.Active != null &&
+                    !Native.IsIconic(group.Active.Window) &&
+                    group.Projects.Contains(group.Active) && group.Projects.Count == 3,
+                    "Moving a split pane left stale side-by-side state.");
+
+                Project maximizedPartner = group.Active == a ? b : a;
+                Assert(group.OpenSideBySide(maximizedPartner),
+                    "The maximize-invalidation test could not open split.");
+                Project other = group.SideBySideLeft == group.Active ?
+                    group.SideBySideRight : group.SideBySideLeft;
+                (other.Window == first.Handle ? first : second).WindowState =
+                    FormWindowState.Maximized;
+                Pump();
+                group.Observe();
+                Assert(!group.IsSideBySide && group.Active != null &&
+                    !Native.IsIconic(group.Active.Window),
+                    "Externally maximizing a split member did not exit and repair split mode.");
+
+                Project closeTarget = group.Active == a ? b : a;
+                group.Select(closeTarget, false, false);
+                Project activePartner = group.Projects.First(p => p != closeTarget);
+                Assert(group.OpenSideBySide(activePartner),
+                    "The close-survivor test could not enter split.");
+                Project closed = group.Active == a ? a : b;
+                (closed.Window == first.Handle ? first : second).Close();
+                Pump();
+                List<IntPtr> survivingHandles = handles.Where(h => Native.IsWindow(h)).ToList();
+                group.Scan(survivingHandles, IntPtr.Zero);
+                Assert(!group.IsSideBySide && group.Active != null && group.Active.Alive &&
+                    !Native.IsIconic(group.Active.Window),
+                    "Closing one split member did not leave a valid single-project group.");
+                Assert(group.ReleaseAll().Count == 0,
+                    "The split recovery test could not restore surviving windows.");
+            }
+            finally
+            {
+                if (!first.IsDisposed) first.Close();
+                if (!second.IsDisposed) second.Close();
+                if (!third.IsDisposed) third.Close();
+                Pump();
+            }
+        }
+
+        private static void TestSideBySideRollback()
+        {
+            Rectangle work = Screen.PrimaryScreen.WorkingArea;
+            TestWindow first = new TestWindow("Split rollback A - Visual Studio Code",
+                WideBounds(work, 60, 75));
+            TestWindow second = new TestWindow("Split rollback B - Visual Studio Code",
+                WideBounds(work, 125, 115));
+            TestWindow third = new TestWindow("Split rollback C - Visual Studio Code",
+                WideBounds(work, 190, 155));
+            try
+            {
+                Pump();
+                Rectangle originalFirst = Native.Bounds(first.Handle);
+                Rectangle originalSecond = Native.Bounds(second.Handle);
+                Rectangle originalThird = Native.Bounds(third.Handle);
+                IntPtr rejectedPlacement = IntPtr.Zero;
+                int warnings = 0;
+                var group = new ProjectGroup(delegate(IntPtr window, Rectangle target)
+                {
+                    if (window == rejectedPlacement) return false;
+                    return Native.Place(window, target);
+                });
+                group.Warning = delegate { warnings++; };
+                group.Scan(new List<IntPtr> { first.Handle, second.Handle, third.Handle },
+                    first.Handle);
+                Project left = group.Projects.First(p => p.Window == first.Handle);
+                Project right = group.Projects.First(p => p.Window == second.Handle);
+                group.Select(left, false, false);
+                Rectangle validLeft = Native.Bounds(first.Handle);
+
+                rejectedPlacement = second.Handle;
+                Assert(!group.OpenSideBySide(right) && !group.IsSideBySide &&
+                    group.Active == left,
+                    "A partially failed split placement committed invalid state.");
+                Assert(BoundsEqual(Native.Bounds(first.Handle), validLeft, 1) &&
+                    Native.IsIconic(second.Handle),
+                    "A partial split failure did not roll back both native windows.");
+                Assert(warnings == 1, "The initial partial split failure did not warn once.");
+                Assert(!group.OpenSideBySide(right) && warnings == 1,
+                    "Repeated partial split failures emitted duplicate warnings.");
+
+                rejectedPlacement = IntPtr.Zero;
+                Assert(group.OpenSideBySide(right),
+                    "Side-by-side did not recover after the injected placement failure cleared.");
+                AssertSplit(group, left, right);
+                Rectangle splitBody = group.Body;
+                Rectangle splitLeft = Native.Bounds(first.Handle);
+                Rectangle splitRight = Native.Bounds(second.Handle);
+                rejectedPlacement = second.Handle;
+                group.ToggleMaximize();
+                Assert(group.IsSideBySide && !group.Maximized && group.Body == splitBody &&
+                    BoundsEqual(Native.Bounds(first.Handle), splitLeft, 1) &&
+                    BoundsEqual(Native.Bounds(second.Handle), splitRight, 1),
+                    "Failed split maximize did not roll both panes back.");
+                group.DragTo(new Point(splitBody.Left + 50, splitBody.Top -
+                    group.StripHeight + 20), new Point(10, 6));
+                Assert(group.IsSideBySide && group.Body == splitBody &&
+                    BoundsEqual(Native.Bounds(first.Handle), splitLeft, 1) &&
+                    BoundsEqual(Native.Bounds(second.Handle), splitRight, 1),
+                    "Failed split drag did not roll both panes back.");
+                rejectedPlacement = first.Handle;
+                group.Select(left, false, false);
+                Assert(group.IsSideBySide && group.Active == left &&
+                    BoundsEqual(Native.Bounds(first.Handle), splitLeft, 1) &&
+                    BoundsEqual(Native.Bounds(second.Handle), splitRight, 1),
+                    "Failed click-to-single exit did not retain the prior split transaction.");
+                rejectedPlacement = IntPtr.Zero;
+                List<Project> failures = group.ReleaseAll();
+                if (failures.Count > 0)
+                    foreach (Project failure in failures) DescribePlacement(failure);
+                Assert(failures.Count == 0 && group.Projects.Count == 0 &&
+                    group.Active == null && !group.IsSideBySide,
+                    "ReleaseAll did not clear split state and restore every window.");
+                Assert(!Native.IsIconic(first.Handle) && BoundsEqual(Native.Bounds(first.Handle),
+                    originalFirst, 1), "ReleaseAll did not restore the active split pane.");
+                Assert(!Native.IsIconic(second.Handle) && BoundsEqual(Native.Bounds(second.Handle),
+                    originalSecond, 1), "ReleaseAll did not restore the inactive split pane.");
+                Assert(!Native.IsIconic(third.Handle) && BoundsEqual(Native.Bounds(third.Handle),
+                    originalThird, 1), "ReleaseAll did not restore a split non-member.");
+            }
+            finally
+            {
+                first.Close();
+                second.Close();
+                third.Close();
+                Pump();
+            }
+        }
+
         private static bool BoundsEqual(Rectangle first, Rectangle second, int tolerance)
         {
             return Math.Abs(first.Left - second.Left) <= tolerance &&
                 Math.Abs(first.Top - second.Top) <= tolerance &&
                 Math.Abs(first.Right - second.Right) <= tolerance &&
                 Math.Abs(first.Bottom - second.Bottom) <= tolerance;
+        }
+
+        private static Rectangle WideBounds(Rectangle work, int xOffset, int yOffset)
+        {
+            int width = Math.Min(780, work.Width - 80);
+            int height = Math.Min(410, work.Height - 170);
+            int x = work.Left + Math.Max(8, Math.Min(xOffset, work.Width - width - 8));
+            int y = work.Top + Math.Max(55, Math.Min(yOffset, work.Height - height - 8));
+            return new Rectangle(x, y, width, height);
+        }
+
+        private static Rectangle NarrowBounds(Rectangle work, int xOffset, int yOffset)
+        {
+            int width = Math.Min(520, work.Width - 80);
+            int height = Math.Min(360, work.Height - 150);
+            int x = work.Left + Math.Max(8, Math.Min(xOffset, work.Width - width - 8));
+            int y = work.Top + Math.Max(55, Math.Min(yOffset, work.Height - height - 8));
+            return new Rectangle(x, y, width, height);
+        }
+
+        private static void AssertSplit(ProjectGroup group, Project first, Project second)
+        {
+            Assert(group.IsSideBySide &&
+                ((group.SideBySideLeft == first && group.SideBySideRight == second) ||
+                    (group.SideBySideLeft == second && group.SideBySideRight == first)),
+                "The expected projects were not committed as the side-by-side members.");
+            int leftWidth = group.Body.Width / 2;
+            Rectangle expectedLeft = new Rectangle(group.Body.Left, group.Body.Top,
+                leftWidth, group.Body.Height);
+            Rectangle expectedRight = Rectangle.FromLTRB(group.Body.Left + leftWidth,
+                group.Body.Top, group.Body.Right, group.Body.Bottom);
+            Assert(expectedLeft.Width >= 300 && expectedRight.Width >= 300 &&
+                Math.Abs(expectedLeft.Width - expectedRight.Width) <= 1,
+                "Side-by-side panes were not equal usable halves.");
+            Assert(BoundsEqual(Native.Bounds(group.SideBySideLeft.Window), expectedLeft, 1) &&
+                BoundsEqual(Native.Bounds(group.SideBySideRight.Window), expectedRight, 1),
+                "Side-by-side native window bounds did not match the shared body.");
+            Assert(!Native.IsIconic(group.SideBySideLeft.Window) &&
+                !Native.IsIconic(group.SideBySideRight.Window) &&
+                !Native.IsZoomed(group.SideBySideLeft.Window) &&
+                !Native.IsZoomed(group.SideBySideRight.Window),
+                "A side-by-side member was not visible in a normal pane state.");
+        }
+
+        private static void AssertSingle(ProjectGroup group, Project selected,
+            params Project[] inactive)
+        {
+            Assert(!group.IsSideBySide && group.Active == selected &&
+                !Native.IsIconic(selected.Window),
+                "Normal selection did not retain exactly one active managed project.");
+            Assert(BoundsEqual(Native.Bounds(selected.Window), group.Body, 1),
+                "The selected project did not occupy the shared group body.");
+            foreach (Project project in inactive)
+                Assert(Native.IsIconic(project.Window),
+                    "Returning to a single project left another managed project visible.");
         }
 
         private static void DescribePlacement(Project project)

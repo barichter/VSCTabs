@@ -4,12 +4,12 @@ Code Window Tabs is a portable Windows 11 utility that gives live Visual Studio
 Code project windows a shared tab strip. Each tab represents a standard Visual
 Studio Code or Visual Studio Code Insiders window; selecting a tab restores that
 project's editors, Explorer, terminals, and agent chat while the other managed
-projects remain open and minimized.
+projects remain open and minimized. A tab's **Open side by side** action can
+instead place the current project and one other project in two equal panes.
 
-**Current source version: 0.2.10.** This branch prepares the future `v0.2.10`
-release; that tag is created only after the distribution pull request is merged.
-This is an interaction-focused pre-1.0 release with end-user Help. The version
-communicates that the app is usable but not yet mature.
+**Current released baseline: 0.2.10.** The source branch containing side-by-side
+implements the proposed final v0.3 add-on but does not bump the version, tag, or
+replace the reviewed `v0.2.10` distribution executable.
 
 For normal use, see the [end-user guide](docs/user-guide.md).
 
@@ -72,12 +72,13 @@ the run.
 
 | Action | How |
 | --- | --- |
-| Select or reorder a project | Click a tab to select it. Drag a visible tab until the insertion line appears to reorder it; a short click without roughly 4 pixels of movement still selects normally. Keyboard input goes to that VS Code window. |
-| Move the group | Drag the dotted grip at the left of the tabs, drag blank space on the strip, or drag the VS Code title bar. A short click without roughly 4 pixels of movement does not start a drag. |
-| Resize | Resize the visible editor. Other projects use that size when selected. |
-| Maximize or restore | Double-click the grip, or use the menu at the right of the strip. |
+| Select or reorder a project | Click a tab to select it. While side by side is open, clicking any managed tab returns to normal single-window mode and selects that project. Drag a visible tab until the insertion line appears to reorder it; a short click without roughly 4 pixels of movement still selects normally. Keyboard input goes to that VS Code window. |
+| Open two projects | Right-click a non-active tab and choose **Open side by side**. The active project is the left pane and the captured tab is the right pane. The action is disabled for the active tab, an invalid window, or an existing split; a body narrower than two 300-pixel panes is rejected with a warning. |
+| Move the group | Drag the dotted grip at the left of the tabs or drag blank strip space. Drag the VS Code title bar only in single-window mode. A group drag moves both split panes and their shared strip. A short click without roughly 4 pixels of movement does not start a drag. |
+| Resize | In single-window mode, resize the visible editor. A side-by-side pair uses the shared group width and height; moving, minimizing, maximizing, or otherwise invalidating either pane exits split mode. |
+| Maximize or restore | Double-click the grip, or use the menu at the right of the strip. Both split panes maximize and restore together through the shared group body. |
 | Open help | Use the three-dot group menu and choose **Help - user guide and troubleshooting**. It opens a non-blocking built-in Help popup, so you can keep switching tabs while it is open. |
-| Minimize or bring back | Minimize the visible editor. Restore a project from the Windows taskbar to bring the strip back. |
+| Minimize or bring back | Minimize a visible editor in single-window mode and restore it from the Windows taskbar. Minimizing either split member ends side-by-side mode and preserves a valid survivor. |
 | Open another project | Click the **+** button after the project tabs, then choose a detected edition and select **New Window** or **Open Folder...**. The same menu can configure a custom or portable executable. |
 | Keep a project separate | Right-click its tab and choose **Release this window**. The tab is not selected merely by opening the menu. The group menu retains **Release selected window** as a fallback. Use **Include released windows again** to return a released project. |
 | Close a project | Use the VS Code window's close button. VS Code continues to handle its normal save prompts. |
@@ -90,6 +91,9 @@ the run.
 Code Window Tabs follows a managed, live, non-minimized VS Code window that
 Windows reports as foreground. Activation from the taskbar, Alt+Tab, or a direct
 click selects that project and minimizes the previously active managed project.
+In side-by-side mode, activating either paired window changes only the internal
+active focus leader; the other pane remains visible and the shared split stays
+open. Activating a different managed tab through the strip exits split.
 
 Unrelated foreground windows do not change the selection. The tab strip and
 released windows are ignored. A released window remains excluded from discovery
@@ -113,6 +117,29 @@ insertion line, preserves the same active project and window state, and does not
 detach a window or create another group. Leaving the strip or losing capture
 cancels the gesture without changing the order.
 
+### Side-by-side workspace
+
+Side-by-side entry is deliberately narrow: right-click one managed tab and choose
+**Open side by side**. The current active project becomes the left pane and the
+captured tab becomes the right pane. There are exactly two equal, contiguous
+visible panes; other managed projects stay minimized. Both member tabs are
+checked, while foreground focus selects the internal active member without
+hiding its partner.
+
+The existing strip remains above the combined body. Group drag and maximize or
+restore apply to that body, then recompute both panes transactionally. The layout
+has no divider, ratio, third pane, detach operation, or persisted state. A shared
+body must be at least 600 pixels wide so each pane receives at least 300 pixels;
+otherwise entry is rejected with a warning.
+
+A normal click on any managed tab exits side-by-side and uses normal single-window
+selection. Closing, releasing, externally minimizing, maximizing, moving, or
+otherwise invalidating either member also exits into a valid single-project
+state. Releasing a member keeps the surviving member active when possible.
+Placement-sensitive entry, movement, maximize/restore, and normal-click exit
+capture affected states first and restore both members if a transaction cannot
+complete.
+
 The launch menu opened by the **+** button reports detected Visual Studio Code
 and Visual Studio Code Insiders installations in that order, followed by
 configured custom or portable executables. Standard per-user installations are
@@ -135,10 +162,11 @@ attempts to restore the candidate's prior state.
 
 ### Grouping and restoration
 
-The strip follows the selected top-level VS Code window. Other managed project
-windows stay open and minimized. Eligible separate editor or Agents windows may
-be included if Windows exposes them as standard VS Code top-level windows.
-Window titles supply tab labels; hover over a tab for the full title.
+The strip follows the selected top-level VS Code window, or the combined
+side-by-side body when a pair is open. Other managed project windows stay open
+and minimized. Eligible separate editor or Agents windows may be included if
+Windows exposes them as standard VS Code top-level windows. Window titles supply
+tab labels; hover over a tab for the full title.
 
 Each launch starts a new group and captures each enrolled window's original state.
 Release restores only the selected project and lets it move or resize
@@ -168,7 +196,7 @@ Tabs exits or is interrupted.
 src/
   Program.cs       Single-instance startup and WinForms entry point
   Native.cs        Win32 and DWM interop
-  ProjectGroup.cs  Enrollment, selection, geometry, recovery, and release state
+  ProjectGroup.cs  Enrollment, selection, split state, geometry, recovery, and release
   DragGesture.cs   Threshold and cancellation state for drag interactions
   VsCodeLauncher.cs  Edition discovery, custom path storage, arguments, and direct launch
   HelpDialog.cs    Built-in end-user controls and troubleshooting popup
@@ -200,15 +228,21 @@ were run successfully on a Windows desktop after the root-layout refactor:
 - `test.cmd` passed the drag-threshold/cancellation/exclusion, inactive/active
   tab release, release exclusion and warning, launcher edition detection/dedup,
   custom-path persistence, argument quoting, launch failure, tab reorder first/
-  last/middle order and cancellation, group discovery,
-  foreground following, switching,
-  inactive minimization, release/reinclude, geometry, maximize/restore, drag,
-  failed-placement rollback, warning deduplication, and release-all cases.
+  last/middle order and cancellation, group discovery, foreground following,
+  switching, inactive minimization, release/reinclude, geometry, maximize/restore,
+  drag, failed-placement rollback, warning deduplication, release-all, and the
+  side-by-side matrix. The split cases cover target validation, 300-pixel minimum
+  panes, equal geometry, both visible members, focus changes, click exit, group
+  drag, maximize/restore, active and inactive release, close/scan repair, external
+  minimize/maximize/move repair, partial-placement rollback, the captured tab-menu
+  command, checked member tabs, and original-state restoration.
 - `git diff --check` is part of the repository-maintenance validation.
 
-The test harness does not prove live Visual Studio Code integration. The
-maintainer has not claimed verification of editor, terminal, Copilot chat, Agents,
-auxiliary-window, or VS Code save-prompt behavior from this harness.
+The test harness uses disposable WinForms windows and does not prove live Visual
+Studio Code integration. Side-by-side live VS Code behavior has **not** been
+validated by this harness or claimed complete. Editor, terminal, Copilot chat,
+Agents, auxiliary-window, and VS Code save-prompt behavior still require desktop
+validation.
 
 Manual validation is still required before a public release for:
 
@@ -230,6 +264,16 @@ Manual validation is still required before a public release for:
 - tab reordering for normal clicks, active and inactive tabs, cancellation, and
   visible overflow boundaries; after reorder completion, verify keyboard focus
   returns to the active project unless another application gained foreground;
+- side by side with Stable+Stable, Stable+Insiders, and custom/portable windows:
+  verify the right-click entry and disabled states, two 50/50 panes, checked tabs,
+  normal-click exit on either member and a third tab, repeated pair/exit cycles,
+  Alt+Tab/taskbar activation, and both-pane group drag/maximize/restore;
+- split recovery from closing, releasing, minimizing, maximizing, moving, or
+  Snap-ing either member, plus a narrow group warning and rollback after a
+  placement failure;
+- side-by-side ReleaseAll restoration and Windows shutdown/logoff while split;
+- split behavior on mixed DPI, single- and multi-monitor desktops, and an
+  unresponsive live VS Code member;
 - live stable VS Code and VS Code Insiders projects;
 - mixed-DPI and multi-monitor movement;
 - Snap and complex z-order combinations;
@@ -249,6 +293,9 @@ supplemental automation, not a substitute for that live desktop validation.
   applications with incompatible top-level window behavior may not be enrolled.
 - Drag reorder starts on tabs in the main strip; advanced reorder within an
   overflow dropdown is not supported.
+- Side by side supports exactly two fixed 50/50 panes. There is no divider, ratio
+  adjustment, third pane, persistence, or detach, and entry requires at least
+  300 pixels per pane.
 - Does not elevate, group non-VS Code applications, or manage other sessions.
 - Display and window configurations outside the tested scope can still exhibit
   Win32 placement restrictions or focus timing differences.
@@ -269,7 +316,12 @@ supplemental automation, not a substitute for that live desktop validation.
 6. If Windows blocks a focus or placement operation, activate or move the window
    once and retry the action. The next successful operation clears the current
    warning state.
-7. If a custom launch fails, confirm that its executable still exists and can run.
+7. If **Open side by side** is disabled, choose a different valid, non-active tab
+   and leave any existing split first. If it warns about width, resize the group
+   wider than 600 usable pixels and retry. Use a normal tab click to leave split.
+   If Windows reports a pane placement problem, restore the affected pane from
+   the taskbar; the utility attempts to roll both panes back first.
+8. If a custom launch fails, confirm that its executable still exists and can run.
    Choose the custom executable again after it is moved, or use a detected Stable
    or Insiders entry.
 
@@ -288,16 +340,17 @@ commands, testing expectations, and issue/PR guidance.
 
 ## Release artifacts
 
-The release commit prepared for `v0.2.10` contains:
+The `v0.2.10` release baseline contains:
 
 - `dist\CodeWindowTabs.exe` — reviewed prebuilt Windows executable;
 - `dist\SHA256SUMS.txt` — SHA-256 checksum for the exact committed bytes.
 
-`artifacts\CodeWindowTabs.exe` remains the local, ignored build output. CI
-validates source builds and native-window tests. Before publication, maintainers
-must verify the approved `dist` binary's version, signature state, and checksum,
-merge the distribution pull request, and then create `v0.2.10` at the release
-commit. Creating the tag or GitHub release is not part of the distribution commit.
+`artifacts\CodeWindowTabs.exe` remains the local, ignored build output. The
+tracked `dist` executable intentionally remains the `v0.2.10` binary and does not
+contain this unversioned side-by-side work. CI validates source builds and
+native-window tests. A future v0.3 release must separately pass live desktop
+validation, versioning, distribution, signing review, and release publication
+steps; none of those steps is part of this feature branch.
 
 ## Code signing
 

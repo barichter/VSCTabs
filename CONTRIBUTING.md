@@ -69,6 +69,12 @@ drag, and overflow navigation distinct. Reorder tests should exercise first,
 middle, and last destinations, active identity, cancellation, and released
 projects without relying on a live VS Code window.
 
+Side-by-side changes must keep the two-member state explicit and bounded. Exercise
+entry validation and 300-pixel panes, focus changes, click exit, shared group
+drag/maximize/restore, release and close recovery, external invalidation, rollback
+after partial placement, UI menu capture, and ReleaseAll restoration. Do not
+expand this into a general tiling engine or add persistence.
+
 ## Issues and pull requests
 
 For issues, include Windows and VS Code versions, whether VS Code Insiders is in

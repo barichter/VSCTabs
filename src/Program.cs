@@ -4,7 +4,7 @@ using System.Threading;
 using System.Windows.Forms;
 
 [assembly: AssemblyTitle("Code Window Tabs")]
-[assembly: AssemblyDescription("Group live Visual Studio Code project windows on Windows")]
+[assembly: AssemblyDescription("Group Visual Studio Code windows and view two side by side on Windows")]
 [assembly: AssemblyVersion("0.2.10.0")]
 [assembly: AssemblyFileVersion("0.2.10.0")]
 [assembly: AssemblyInformationalVersion("0.2.10")]

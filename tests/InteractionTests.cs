@@ -23,6 +23,8 @@ namespace CodeWindowTabs
             Run("drag gesture threshold, cancellation, and source exclusion", TestDragGesture);
             Run("tab release preserves active selection, exclusion, and failure warnings", TestTabRelease);
             Run("right-click tab menu releases the captured project", TestTabMenuRelease);
+            Run("right-click side-by-side command captures the inactive tab and checks both panes",
+                TestTabMenuSideBySide);
             Run("VS Code discovery, custom storage, arguments, and launch failures", TestVsCodeLauncher);
             Run("window transitions retry, foreground settles, and failed focus rolls back", TestAtomicTabSwitch);
             Run("async placement matching compares state, geometry, and restore flags",
@@ -241,18 +243,117 @@ namespace CodeWindowTabs
             }
             finally
             {
+                ((ContextMenuStrip)GetField(strip, "tabMenu")).Close();
+                Pump();
                 strip.Close();
                 Pump();
                 strip.Dispose();
                 first.Close();
                 second.Close();
-                Pump();
+                for (int attempt = 0; attempt < 10; attempt++) Pump();
             }
         }
 
         private static object ReleaseTag(TabStrip strip)
         {
             return ((ToolStripMenuItem)GetField(strip, "releaseTab")).Tag;
+        }
+
+        private static void TestTabMenuSideBySide()
+        {
+            const int wmRightButtonDown = 0x0204;
+            const int wmRightButtonUp = 0x0205;
+            const int mouseButtonRight = 0x0002;
+            Rectangle work = Screen.PrimaryScreen.WorkingArea;
+            int width = Math.Min(780, work.Width - 80);
+            int height = Math.Min(410, work.Height - 170);
+            Rectangle bounds = new Rectangle(work.Left + 60, work.Top + 70, width, height);
+            TestWindow first = new TestWindow("Menu split A - Visual Studio Code", bounds);
+            TestWindow second = new TestWindow("Menu split B - Visual Studio Code",
+                new Rectangle(bounds.X + 55, bounds.Y + 40, bounds.Width, bounds.Height));
+            string testRoot = Path.GetFullPath(@"artifacts\SideBySideMenuTest");
+            var launcher = new VsCodeLauncher(new TestExecutableStore(new string[0]),
+                delegate(string path) { return false; },
+                delegate(string path) { return false; },
+                delegate(ProcessStartInfo start) { return true; },
+                Path.Combine(testRoot, "Local AppData"),
+                Path.Combine(testRoot, "Program Files"),
+                Path.Combine(testRoot, "Program Files (x86)"));
+            var handles = new List<IntPtr> { first.Handle, second.Handle };
+            var strip = new TabStrip(delegate { return handles; }, launcher);
+            try
+            {
+                strip.Show();
+                Pump();
+                var group = (ProjectGroup)GetField(strip, "group");
+                group.Scan(handles, first.Handle);
+                Project active = group.Active;
+                Project captured = group.Projects.First(project => project != active);
+                Invoke(strip, "RebuildTabs");
+                var tabs = (ToolStrip)GetField(strip, "tabs");
+                ToolStripButton activeTab = tabs.Items.OfType<ToolStripButton>()
+                    .Single(item => object.ReferenceEquals(item.Tag, active));
+                Point activeLocation = new Point(activeTab.Bounds.Left +
+                    activeTab.Bounds.Width / 2, activeTab.Bounds.Top +
+                    activeTab.Bounds.Height / 2);
+                SendMessage(tabs.Handle, wmRightButtonDown, (IntPtr)mouseButtonRight,
+                    MouseLParam(activeLocation));
+                SendMessage(tabs.Handle, wmRightButtonUp, IntPtr.Zero,
+                    MouseLParam(activeLocation));
+                var command = (ToolStripMenuItem)GetField(strip, "openSideBySide");
+                Assert(!command.Enabled && object.ReferenceEquals(command.Tag, active),
+                    "Open side by side was enabled for the active tab.");
+                var tabMenu = (ContextMenuStrip)GetField(strip, "tabMenu");
+                tabMenu.Close();
+                Pump();
+
+                ToolStripButton inactiveTab = tabs.Items.OfType<ToolStripButton>()
+                    .Single(item => object.ReferenceEquals(item.Tag, captured));
+                Point location = new Point(inactiveTab.Bounds.Left +
+                    inactiveTab.Bounds.Width / 2, inactiveTab.Bounds.Top +
+                    inactiveTab.Bounds.Height / 2);
+                SendMessage(tabs.Handle, wmRightButtonDown, (IntPtr)mouseButtonRight,
+                    MouseLParam(location));
+                SendMessage(tabs.Handle, wmRightButtonUp, IntPtr.Zero,
+                    MouseLParam(location));
+
+                command = (ToolStripMenuItem)GetField(strip, "openSideBySide");
+                Assert(command.Enabled && object.ReferenceEquals(command.Tag, captured),
+                    "The tab menu did not enable and capture Open side by side for the inactive tab.");
+                Assert(group.Active == active && !group.IsSideBySide,
+                    "Opening the inactive tab menu selected it or changed group state.");
+                command.PerformClick();
+                Pump();
+
+                Assert(group.IsSideBySide && group.SideBySideLeft == active &&
+                    group.SideBySideRight == captured && group.IsSplitMember(group.Active),
+                    "Open side by side did not pair the active and captured projects. Split=" +
+                    group.IsSideBySide + ", Active=" + Project.Label(
+                        group.Active == null ? String.Empty : group.Active.Title) +
+                    ", Left=" + Project.Label(group.SideBySideLeft == null ?
+                        String.Empty : group.SideBySideLeft.Title) + ", Right=" +
+                    Project.Label(group.SideBySideRight == null ?
+                        String.Empty : group.SideBySideRight.Title) + ".");
+                ToolStripButton leftTab = tabs.Items.OfType<ToolStripButton>()
+                    .Single(item => object.ReferenceEquals(item.Tag, active));
+                ToolStripButton rightTab = tabs.Items.OfType<ToolStripButton>()
+                    .Single(item => object.ReferenceEquals(item.Tag, captured));
+                Assert(leftTab.Checked && rightTab.Checked,
+                    "Both side-by-side member tabs were not visually checked.");
+                Assert(!Native.IsIconic(active.Window) && !Native.IsIconic(captured.Window),
+                    "The menu command left either side-by-side member minimized.");
+            }
+            finally
+            {
+                ((ContextMenuStrip)GetField(strip, "tabMenu")).Close();
+                Pump();
+                strip.Close();
+                Pump();
+                strip.Dispose();
+                first.Close();
+                second.Close();
+                for (int attempt = 0; attempt < 10; attempt++) Pump();
+            }
         }
 
         private static void TestVsCodeLauncher()
@@ -980,6 +1081,8 @@ namespace CodeWindowTabs
                     "The Help menu item did not open the popup for the tab strip.");
                 Assert(HelpDialog.UserGuideText.IndexOf("COMMON CONTROLS",
                     StringComparison.Ordinal) >= 0 &&
+                    HelpDialog.UserGuideText.IndexOf("OPEN SIDE BY SIDE",
+                        StringComparison.Ordinal) >= 0 &&
                     HelpDialog.UserGuideText.IndexOf("TROUBLESHOOTING",
                         StringComparison.Ordinal) >= 0,
                     "The Help popup omitted end-user controls or troubleshooting.");
