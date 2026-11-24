@@ -406,49 +406,11 @@ namespace CodeWindowTabs
 
         private void SelectFromSideBySide(Project next, bool focus)
         {
-            List<WindowSnapshot> previous;
-            if (!TryCapture(Projects.Where(project => project == next || IsSplitMember(project) ||
-                !Native.IsIconic(project.Window)), out previous, "exit-side-by-side-capture",
+            TryExitSideBySide(next, focus, "exit-side-by-side-capture",
+                "exit-side-by-side-place",
                 "Windows could not capture the paired windows before returning to one project. " +
-                "Activate a paired window and retry."))
-                return;
-
-            bool committed = TryPrepareNormal(next) && placeWindow(next.Window, Body) &&
-                WindowMatches(next, Body);
-            if (committed && focus)
-            {
-                if (focusWindow(next)) ClearFailure(Operation("focus", next));
-                else committed = false;
-            }
-            if (committed)
-            {
-                foreach (Project project in Projects)
-                {
-                    if (project == next || Native.IsIconic(project.Window)) continue;
-                    if (!Native.TryMinimize(project.Window))
-                    {
-                        committed = false;
-                        break;
-                    }
-                }
-            }
-            if (!committed)
-            {
-                bool recovered = TryRestore(previous);
-                ReportFailure("exit-side-by-side-place", recovered ? "recovered" : "not-recovered",
-                    "Windows could not return to a single visible project. " +
-                    (recovered ? "The two side-by-side panes were restored; try the selection again." :
-                        "Restore each pane from the taskbar before trying again."));
-                return;
-            }
-
-            ClearSideBySide();
-            Active = next;
-            if (!Maximized) normalBody = Body;
-            ClearFailure("exit-side-by-side-capture");
-            ClearFailure("exit-side-by-side-place");
-            if (focus) SuppressForegroundFollow();
-            Changed = true;
+                "Activate a paired window and retry.",
+                "Windows could not return to a single visible project.", null, null);
         }
 
         internal bool FocusActive()
@@ -713,22 +675,28 @@ namespace CodeWindowTabs
         private bool ReleaseSideBySideMember(Project project)
         {
             Project survivor = project == SideBySideLeft ? SideBySideRight : SideBySideLeft;
-            excluded[project.Window] = project.ProcessId;
-            Projects.Remove(project);
-            ClearSideBySide();
-
-            bool restored = returnWindow(project);
-            if (!restored)
-                ReportFailure(Operation("release-restore", project), "restore-failed",
-                    "The project \"" + ProjectName(project) +
-                    "\" was released but Windows could not restore its original position and state. " +
-                    "Restore it from the taskbar or use Alt+Space, Move/Restore.");
-            else
-                ClearFailure(Operation("release-restore", project));
-
-            PromoteSplitSurvivor(survivor, "split-member-release");
-            Changed = true;
-            return restored;
+            bool restored = false;
+            bool exited = TryExitSideBySide(survivor, false, "split-member-release-capture",
+                "split-member-release",
+                "Windows could not capture the paired windows before releasing one project.",
+                "Windows could not place the surviving project after the split release.",
+                project, delegate
+                {
+                    restored = returnWindow(project);
+                    if (!restored)
+                    {
+                        ReportFailure(Operation("release-restore", project), "restore-failed",
+                            "The project \"" + ProjectName(project) +
+                            "\" was released but Windows could not restore its original position " +
+                            "and state. Restore it from the taskbar or use Alt+Space, Move/Restore.");
+                    }
+                    else
+                        ClearFailure(Operation("release-restore", project));
+                    excluded[project.Window] = project.ProcessId;
+                    Projects.Remove(project);
+                    return true;
+                });
+            return exited && restored;
         }
 
         internal void AllowReleased() { excluded.Clear(); }
@@ -810,15 +778,22 @@ namespace CodeWindowTabs
         private void RepairSideBySide(string operation)
         {
             Project survivor = null;
-            if (Active != null && Projects.Contains(Active) && CanUseWindow(Active) &&
-                !Native.IsIconic(Active.Window))
+            Rectangle leftBounds;
+            Rectangle rightBounds;
+            GetSideBySideBounds(Body, out leftBounds, out rightBounds);
+            if (Active != null && IsSplitMember(Active) && Projects.Contains(Active) &&
+                CanUseWindow(Active) &&
+                WindowMatches(Active, Active == SideBySideLeft ? leftBounds : rightBounds))
                 survivor = Active;
             if (survivor == null)
             {
-                foreach (Project project in new[] { SideBySideLeft, SideBySideRight })
+                Project[] members = { SideBySideLeft, SideBySideRight };
+                Rectangle[] bounds = { leftBounds, rightBounds };
+                for (int index = 0; index < members.Length; index++)
                 {
+                    Project project = members[index];
                     if (project != null && Projects.Contains(project) && CanUseWindow(project) &&
-                        !Native.IsIconic(project.Window))
+                        WindowMatches(project, bounds[index]))
                     {
                         survivor = project;
                         break;
@@ -836,58 +811,130 @@ namespace CodeWindowTabs
                     }
                 }
             }
-            ClearSideBySide();
             PromoteSplitSurvivor(survivor, operation);
         }
 
-        private void PromoteSplitSurvivor(Project survivor, string operation)
+        private bool PromoteSplitSurvivor(Project survivor, string operation)
         {
             if (survivor == null || !Projects.Contains(survivor) || !CanUseWindow(survivor))
             {
-                Active = null;
-                if (Projects.Count > 0)
-                    Select(Projects.FirstOrDefault(p => CanUseWindow(p)), false, false);
-                if (Active == null)
+                survivor = Projects.FirstOrDefault(project => CanUseWindow(project));
+                if (survivor == null)
                 {
-                    Body = Rectangle.Empty;
-                    Maximized = false;
-                    normalBody = Rectangle.Empty;
+                    if (Projects.Count == 0)
+                    {
+                        ClearSideBySide();
+                        Active = null;
+                        Body = Rectangle.Empty;
+                        Maximized = false;
+                        normalBody = Rectangle.Empty;
+                        Changed = true;
+                        return true;
+                    }
+                    ReportFailure(operation, "state-unavailable",
+                        "Windows could not place a remaining project after side-by-side mode ended. " +
+                        "Restore a managed project from the taskbar, then retry.");
+                    return false;
                 }
-                Changed = true;
-                return;
             }
 
-            List<WindowSnapshot> previous;
-            bool captured = TryCapture(new[] { survivor }, out previous, operation + "-capture",
+            return TryExitSideBySide(survivor, false, operation + "-capture", operation,
                 "Windows could not capture the remaining paired project. Restore it from the " +
-                "taskbar if its geometry needs repair.");
-            Rectangle candidate = Maximized ? Fit(Body, true) : Fit(Body, false);
-            bool placed = captured && TryPrepareNormal(survivor) &&
-                placeWindow(survivor.Window, candidate) && WindowMatches(survivor, candidate);
-            if (!placed)
+                "taskbar if its geometry needs repair.",
+                "Side-by-side mode could not be replaced with a valid single-project layout.",
+                null, null);
+        }
+
+        private bool TryExitSideBySide(Project next, bool focus, string captureOperation,
+            string placementOperation, string captureFailure, string placementFailure,
+            Project releasedProject, Func<bool> completeTransaction)
+        {
+            if (next == null || !Projects.Contains(next) || !CanUseWindow(next))
+                return false;
+
+            List<WindowSnapshot> previous;
+            if (!TryCapture(Projects.Where(project => project == next || IsSplitMember(project) ||
+                !Native.IsIconic(project.Window)), out previous, captureOperation, captureFailure))
+                return false;
+
+            Rectangle normal = normalBody.IsEmpty ? Body : normalBody;
+            Rectangle candidate = Fit(Maximized ? Body : normal, Maximized);
+            bool committed = TryPrepareNormal(next) && placeWindow(next.Window, candidate) &&
+                WindowMatches(next, candidate);
+            if (committed && focus)
             {
-                bool recovered = captured && TryRestore(previous);
-                Rectangle actual = Native.Bounds(survivor.Window);
-                Maximized = Native.IsZoomed(survivor.Window);
-                Body = actual;
-                normalBody = Maximized ? Fit(actual, false) : actual;
-                ReportFailure(operation, recovered ? "recovered" : "not-recovered",
-                    "Side-by-side mode ended, but Windows could not place the surviving project " +
-                    "in the shared group body. " + (recovered ?
-                        "Its previous window state was restored." :
-                        "Move or restore it once from the taskbar."));
+                if (focusWindow(next)) ClearFailure(Operation("focus", next));
+                else committed = false;
             }
-            else
+            if (committed)
             {
-                Body = candidate;
-                if (!Maximized) normalBody = Body;
-                ClearFailure(operation);
+                foreach (Project project in Projects)
+                {
+                    if (project == next || project == releasedProject ||
+                        Native.IsIconic(project.Window))
+                        continue;
+                    if (!Native.TryMinimize(project.Window))
+                    {
+                        committed = false;
+                        break;
+                    }
+                }
             }
-            Active = survivor;
-            foreach (Project project in Projects)
-                if (project != survivor && !Native.IsIconic(project.Window)) Minimize(project);
-            ClearFailure(operation + "-capture");
+
+            bool completionFailed = false;
+            if (committed && completeTransaction != null)
+            {
+                committed = completeTransaction();
+                completionFailed = !committed;
+            }
+            if (!committed)
+            {
+                bool recovered = TryRestoreSideBySideTransaction(previous);
+                if (!completionFailed)
+                    ReportFailure(placementOperation, recovered ? "recovered" : "not-recovered",
+                        placementFailure + " " + (recovered ?
+                            "The side-by-side panes were restored; try again." :
+                            "Restore each pane from the taskbar before trying again."));
+                return false;
+            }
+
+            ClearSideBySide();
+            Active = next;
+            Body = candidate;
+            if (!Maximized && normalBody.IsEmpty) normalBody = candidate;
+            ClearFailure(captureOperation);
+            ClearFailure(placementOperation);
+            if (focus) SuppressForegroundFollow();
             Changed = true;
+            return true;
+        }
+
+        private bool TryRestoreSideBySideTransaction(IEnumerable<WindowSnapshot> snapshots)
+        {
+            bool restored = TryRestore(snapshots);
+            if (!IsSideBySide || !Projects.Contains(SideBySideLeft) ||
+                !Projects.Contains(SideBySideRight))
+                return restored;
+
+            Rectangle left;
+            Rectangle right;
+            GetSideBySideBounds(Body, out left, out right);
+            if (!WindowMatches(SideBySideLeft, left) &&
+                (!TryPrepareNormal(SideBySideLeft) ||
+                    !placeWindow(SideBySideLeft.Window, left) ||
+                    !WindowMatches(SideBySideLeft, left)))
+                return false;
+            if (!WindowMatches(SideBySideRight, right) &&
+                (!TryPrepareNormal(SideBySideRight) ||
+                    !placeWindow(SideBySideRight.Window, right) ||
+                    !WindowMatches(SideBySideRight, right)))
+                return false;
+
+            foreach (Project project in Projects)
+                if (!IsSplitMember(project) && !Native.IsIconic(project.Window) &&
+                    !Native.TryMinimize(project.Window))
+                    return false;
+            return SideBySidePlacementIsValid(SideBySideLeft, SideBySideRight, Body);
         }
 
         private bool TryCapture(IEnumerable<Project> projects, out List<WindowSnapshot> snapshots,

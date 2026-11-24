@@ -26,6 +26,14 @@ namespace CodeWindowTabs
                 TestMaximizedSideBySideNarrowRestore);
             Run("maximized split derives a valid restore body from a short normal window",
                 TestMaximizedSideBySideShortRestore);
+            Run("normal selection exits a restored split at single-view geometry",
+                TestRestoredSideBySideSelectExit);
+            Run("active and inactive split release preserve single-view geometry",
+                TestRestoredSideBySideReleaseExit);
+            Run("split close recovery preserves single-view geometry",
+                TestRestoredSideBySideCloseExit);
+            Run("split external invalidation preserves single-view geometry",
+                TestRestoredSideBySideExternalExit);
             Run("side-by-side foreground, selection, drag, and maximize transitions remain valid",
                 TestSideBySideTransitions);
             Run("split-member release, close, and external invalidation repair the group",
@@ -453,6 +461,142 @@ namespace CodeWindowTabs
             }
         }
 
+        private static void TestRestoredSideBySideSelectExit()
+        {
+            Rectangle work = Screen.PrimaryScreen.WorkingArea;
+            TestWindow first = new TestWindow("Restored split select A - Visual Studio Code",
+                NarrowBounds(work, 70, 70));
+            TestWindow second = new TestWindow("Restored split select B - Visual Studio Code",
+                WideBounds(work, 145, 115));
+            try
+            {
+                Pump();
+                var group = new ProjectGroup();
+                group.Scan(new List<IntPtr> { first.Handle, second.Handle }, first.Handle);
+                Project left = group.Projects.First(p => p.Window == first.Handle);
+                Project right = group.Projects.First(p => p.Window == second.Handle);
+                Rectangle singleNormal = group.Body;
+
+                EnterRestoredNarrowSplit(group, left, right, singleNormal);
+                group.Select(left, false, false);
+
+                AssertSingleNormalRoundTrip(group, left, singleNormal);
+                Assert(group.ReleaseAll().Count == 0,
+                    "The restored-split selection test could not restore its windows.");
+            }
+            finally
+            {
+                first.Close();
+                second.Close();
+                Pump();
+            }
+        }
+
+        private static void TestRestoredSideBySideReleaseExit()
+        {
+            Rectangle work = Screen.PrimaryScreen.WorkingArea;
+            TestWindow first = new TestWindow("Restored split release A - Visual Studio Code",
+                NarrowBounds(work, 70, 70));
+            TestWindow second = new TestWindow("Restored split release B - Visual Studio Code",
+                WideBounds(work, 145, 115));
+            var handles = new List<IntPtr> { first.Handle, second.Handle };
+            try
+            {
+                Pump();
+                var group = new ProjectGroup();
+                group.Scan(handles, first.Handle);
+                Project left = group.Projects.First(p => p.Window == first.Handle);
+                Project right = group.Projects.First(p => p.Window == second.Handle);
+                Rectangle singleNormal = group.Body;
+
+                EnterRestoredNarrowSplit(group, left, right, singleNormal);
+                Assert(group.Release(left), "Active split-member release did not succeed.");
+                AssertSingleNormalRoundTrip(group, right, singleNormal);
+
+                group.AllowReleased();
+                group.Scan(handles, second.Handle);
+                Project releasedAgain = group.Projects.First(p => p.Window == first.Handle);
+                EnterRestoredNarrowSplit(group, right, releasedAgain, singleNormal);
+                Assert(group.Release(releasedAgain),
+                    "Inactive split-member release did not succeed.");
+                AssertSingleNormalRoundTrip(group, right, singleNormal);
+                Assert(group.ReleaseAll().Count == 0,
+                    "The restored-split release test could not restore its surviving window.");
+            }
+            finally
+            {
+                first.Close();
+                second.Close();
+                Pump();
+            }
+        }
+
+        private static void TestRestoredSideBySideCloseExit()
+        {
+            Rectangle work = Screen.PrimaryScreen.WorkingArea;
+            TestWindow first = new TestWindow("Restored split close A - Visual Studio Code",
+                NarrowBounds(work, 70, 70));
+            TestWindow second = new TestWindow("Restored split close B - Visual Studio Code",
+                WideBounds(work, 145, 115));
+            try
+            {
+                Pump();
+                var group = new ProjectGroup();
+                group.Scan(new List<IntPtr> { first.Handle, second.Handle }, first.Handle);
+                Project left = group.Projects.First(p => p.Window == first.Handle);
+                Project right = group.Projects.First(p => p.Window == second.Handle);
+                Rectangle singleNormal = group.Body;
+
+                EnterRestoredNarrowSplit(group, left, right, singleNormal);
+                first.Close();
+                Pump();
+                group.Scan(new List<IntPtr> { second.Handle }, IntPtr.Zero);
+
+                AssertSingleNormalRoundTrip(group, right, singleNormal);
+                Assert(group.ReleaseAll().Count == 0,
+                    "The restored-split close test could not restore its surviving window.");
+            }
+            finally
+            {
+                if (!first.IsDisposed) first.Close();
+                if (!second.IsDisposed) second.Close();
+                Pump();
+            }
+        }
+
+        private static void TestRestoredSideBySideExternalExit()
+        {
+            Rectangle work = Screen.PrimaryScreen.WorkingArea;
+            TestWindow first = new TestWindow("Restored split external A - Visual Studio Code",
+                NarrowBounds(work, 70, 70));
+            TestWindow second = new TestWindow("Restored split external B - Visual Studio Code",
+                WideBounds(work, 145, 115));
+            try
+            {
+                Pump();
+                var group = new ProjectGroup();
+                group.Scan(new List<IntPtr> { first.Handle, second.Handle }, first.Handle);
+                Project left = group.Projects.First(p => p.Window == first.Handle);
+                Project right = group.Projects.First(p => p.Window == second.Handle);
+                Rectangle singleNormal = group.Body;
+
+                EnterRestoredNarrowSplit(group, left, right, singleNormal);
+                first.WindowState = FormWindowState.Minimized;
+                Pump();
+                group.Observe();
+
+                AssertSingleNormalRoundTrip(group, right, singleNormal);
+                Assert(group.ReleaseAll().Count == 0,
+                    "The restored-split invalidation test could not restore its windows.");
+            }
+            finally
+            {
+                first.Close();
+                second.Close();
+                Pump();
+            }
+        }
+
         private static void TestMaximizedSideBySideNarrowRestore()
         {
             Rectangle work = Screen.PrimaryScreen.WorkingArea;
@@ -739,6 +883,17 @@ namespace CodeWindowTabs
                     BoundsEqual(Native.Bounds(first.Handle), splitLeft, 1) &&
                     BoundsEqual(Native.Bounds(second.Handle), splitRight, 1),
                     "Failed click-to-single exit did not retain the prior split transaction.");
+                Assert(!group.Release(right) && group.IsSideBySide &&
+                    group.Projects.Contains(right) && group.Active == left,
+                    "Failed split release committed the release or cleared split state.");
+                AssertSplit(group, left, right);
+                second.Bounds = new Rectangle(splitRight.X + 19, splitRight.Y + 11,
+                    splitRight.Width, splitRight.Height);
+                Pump();
+                group.Observe();
+                Assert(group.IsSideBySide && group.Active == left,
+                    "Failed split invalidation recovery committed cleared state.");
+                AssertSplit(group, left, right);
                 rejectedPlacement = IntPtr.Zero;
                 List<Project> failures = group.ReleaseAll();
                 if (failures.Count > 0)
@@ -776,6 +931,39 @@ namespace CodeWindowTabs
             Assert(body.Left >= work.Left && body.Right <= work.Right &&
                 body.Top >= work.Top + group.StripHeight && body.Bottom <= work.Bottom,
                 "The derived split restore body was not clamped to its screen working area.");
+        }
+
+        private static void EnterRestoredNarrowSplit(ProjectGroup group, Project left,
+            Project right, Rectangle singleNormal)
+        {
+            Assert(!group.IsSideBySide && !group.Maximized &&
+                group.Body == singleNormal && singleNormal.Width < 600,
+                "The restored-split regression did not start at a narrow single-view body.");
+            group.ToggleMaximize();
+            Assert(group.Maximized && group.OpenSideBySide(right),
+                "The narrow single-view group could not enter maximized split mode.");
+            group.ToggleMaximize();
+            Assert(group.IsSideBySide && !group.Maximized &&
+                group.Body != singleNormal && group.Body.Width >= 600,
+                "The maximized split did not restore to a distinct valid split body.");
+            AssertSplit(group, left, right);
+            AssertBodyFitsWorkingArea(group, group.Body);
+        }
+
+        private static void AssertSingleNormalRoundTrip(ProjectGroup group, Project selected,
+            Rectangle singleNormal)
+        {
+            Assert(!group.IsSideBySide && !group.Maximized && group.Active == selected &&
+                group.Body == singleNormal &&
+                BoundsEqual(Native.Bounds(selected.Window), singleNormal, 1),
+                "Exiting the restored split did not recover the original single-view geometry.");
+            group.ToggleMaximize();
+            Assert(group.Maximized && !group.IsSideBySide,
+                "The recovered single view could not be maximized.");
+            group.ToggleMaximize();
+            Assert(!group.Maximized && group.Body == singleNormal &&
+                BoundsEqual(Native.Bounds(selected.Window), singleNormal, 1),
+                "A later single-view maximize/restore changed the original geometry.");
         }
 
         private static Rectangle WideBounds(Rectangle work, int xOffset, int yOffset)
