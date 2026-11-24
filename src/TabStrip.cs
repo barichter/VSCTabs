@@ -15,8 +15,6 @@ namespace CodeWindowTabs
         private readonly Timer timer = new Timer();
         private readonly ToolStrip tabs = new ProjectTabs();
         private readonly Label grip = new Label();
-        private readonly FlowLayoutPanel actionButtons = new FlowLayoutPanel();
-        private readonly Button newWindowButton = new Button();
         private readonly Button menuButton = new Button();
         private readonly ContextMenuStrip menu = new ContextMenuStrip();
         private readonly ContextMenuStrip tabMenu = new ContextMenuStrip();
@@ -109,11 +107,6 @@ namespace CodeWindowTabs
             {
                 BeginGroupDrag(tabs, e, IsBlankStrip(e.Location));
             };
-            tabs.MouseUp += delegate(object sender, MouseEventArgs e)
-            {
-                if (e.Button == MouseButtons.Right && IsBlankStrip(e.Location))
-                    ShowLaunchMenu();
-            };
             tabs.MouseCaptureChanged += delegate
             {
                 CancelLostCapture(tabs);
@@ -126,29 +119,9 @@ namespace CodeWindowTabs
                     e.Graphics.DrawLine(pen, tabDropMarkerX, 3,
                         tabDropMarkerX, tabs.ClientSize.Height - 3);
             };
-            actionButtons.AutoSize = false;
-            actionButtons.BackColor = BackColor;
-            actionButtons.Dock = DockStyle.Right;
-            actionButtons.FlowDirection = FlowDirection.LeftToRight;
-            actionButtons.Margin = Padding.Empty;
-            actionButtons.Padding = Padding.Empty;
-            actionButtons.WrapContents = false;
-
-            newWindowButton.Text = "+";
-            newWindowButton.AccessibleName = "New VS Code window";
-            newWindowButton.FlatStyle = FlatStyle.Flat;
-            newWindowButton.FlatAppearance.BorderSize = 0;
-            newWindowButton.Margin = Padding.Empty;
-            newWindowButton.ForeColor = ForeColor;
-            newWindowButton.BackColor = BackColor;
-            newWindowButton.Click += delegate
-            {
-                ShowLaunchMenu(newWindowButton, new Point(0, newWindowButton.Height));
-            };
-            tips.SetToolTip(newWindowButton, "Open a new VS Code window");
-
             menuButton.Text = "\u22ef";
             menuButton.AccessibleName = "Group menu";
+            menuButton.Dock = DockStyle.Right;
             menuButton.FlatStyle = FlatStyle.Flat;
             menuButton.FlatAppearance.BorderSize = 0;
             menuButton.Margin = Padding.Empty;
@@ -157,10 +130,8 @@ namespace CodeWindowTabs
             menuButton.Click += delegate { menu.Show(menuButton, new Point(0, menuButton.Height)); };
             tips.SetToolTip(menuButton, "Group menu");
 
-            actionButtons.Controls.Add(newWindowButton);
-            actionButtons.Controls.Add(menuButton);
             Controls.Add(tabs);
-            Controls.Add(actionButtons);
+            Controls.Add(menuButton);
             Controls.Add(grip);
 
             maximize.Click += delegate { group.ToggleMaximize(); PositionStrip(); FocusProject(); };
@@ -449,11 +420,6 @@ namespace CodeWindowTabs
             tabs.Invalidate();
         }
 
-        private void ShowLaunchMenu()
-        {
-            ShowLaunchMenu(null, Point.Empty);
-        }
-
         private void ShowLaunchMenu(Control owner, Point location)
         {
             launchMenuActionInProgress = false;
@@ -482,8 +448,7 @@ namespace CodeWindowTabs
             launchMenu.Items.Add(new ToolStripSeparator());
             launchMenu.Items.Add("Choose custom VS Code executable...", null,
                 delegate { ChooseCustomExecutable(); });
-            if (owner == null) launchMenu.Show(Cursor.Position);
-            else launchMenu.Show(owner, location);
+            launchMenu.Show(owner, location);
         }
 
         private void LaunchNewWindow(VsCodeEdition edition)
@@ -696,6 +661,20 @@ namespace CodeWindowTabs
                     };
                     tabs.Items.Add(tab);
                 }
+                var newWindow = new ToolStripButton("+");
+                newWindow.AccessibleName = "New VS Code window";
+                newWindow.AutoToolTip = false;
+                newWindow.ToolTipText = "Open a new VS Code window";
+                newWindow.DisplayStyle = ToolStripItemDisplayStyle.Text;
+                newWindow.ForeColor = Color.WhiteSmoke;
+                newWindow.Margin = new Padding(1, 2, 1, 1);
+                newWindow.Padding = new Padding(9, 0, 9, 0);
+                newWindow.Overflow = ToolStripItemOverflow.Never;
+                newWindow.Click += delegate
+                {
+                    ShowLaunchMenu(tabs, new Point(newWindow.Bounds.Left, newWindow.Bounds.Bottom));
+                };
+                tabs.Items.Add(newWindow);
                 group.Changed = false;
             }
             finally { tabs.ResumeLayout(); }
@@ -706,18 +685,14 @@ namespace CodeWindowTabs
             var active = group.Active;
             int h = group.StripHeight;
             grip.Width = h;
-            newWindowButton.Width = h;
-            newWindowButton.Height = h;
             menuButton.Width = h + 4;
             menuButton.Height = h;
-            actionButtons.Width = newWindowButton.Width + menuButton.Width;
             if (active == null)
             {
                 if (Width != 500) Width = 500;
                 if (Height != h) Height = h;
                 if (grip.Height != h) grip.Height = h;
                 if (tabs.Height != h) tabs.Height = h;
-                if (actionButtons.Height != h) actionButtons.Height = h;
                 if (!Visible) Show();
                 return;
             }

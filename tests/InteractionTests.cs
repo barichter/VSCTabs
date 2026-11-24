@@ -1022,15 +1022,13 @@ namespace CodeWindowTabs
                 var group = (ProjectGroup)GetField(strip, "group");
                 var grip = (Label)GetField(strip, "grip");
                 var tabs = (ToolStrip)GetField(strip, "tabs");
-                var actions = (FlowLayoutPanel)GetField(strip, "actionButtons");
-                var plus = (Button)GetField(strip, "newWindowButton");
                 var menuButton = (Button)GetField(strip, "menuButton");
+                var plus = tabs.Items.OfType<ToolStripButton>().Single(
+                    item => item.AccessibleName == "New VS Code window");
 
                 strip.Height = 72;
                 grip.Height = 72;
                 tabs.Height = 72;
-                actions.Height = 72;
-                plus.Height = 72;
                 menuButton.Height = 72;
                 Invoke(strip, "PositionStrip");
                 strip.PerformLayout();
@@ -1038,11 +1036,13 @@ namespace CodeWindowTabs
                 int height = group.StripHeight;
                 Assert(height == 36 && strip.Height == height &&
                     grip.Height == height && tabs.Height == height &&
-                    actions.Height == height && plus.Height == height &&
                     menuButton.Height == height,
                     "The no-active strip retained a prior high-DPI form or control height.");
-                Assert(actions.Bottom == strip.ClientSize.Height,
-                    "The no-active action panel did not occupy the resulting strip bottom edge.");
+                Assert(tabs.ClientRectangle.Contains(plus.Bounds),
+                    "The no-active new-window item was not fully contained by the strip.");
+                Assert(tabs.Right == menuButton.Left &&
+                    menuButton.Right == strip.ClientSize.Width,
+                    "The no-active group menu was not right-aligned beside the tab row.");
             }
             finally
             {
@@ -1055,9 +1055,6 @@ namespace CodeWindowTabs
 
         private static void TestNewWindowButton()
         {
-            const int wmRightButtonDown = 0x0204;
-            const int wmRightButtonUp = 0x0205;
-            const int mouseButtonRight = 0x0002;
             string localApplicationData = @"C:\VSCTabs Button Test\Local AppData";
             string programFiles = @"C:\VSCTabs Button Test\Program Files";
             string stablePath = Path.Combine(localApplicationData, "Programs",
@@ -1095,22 +1092,22 @@ namespace CodeWindowTabs
                 Invoke(strip, "PositionStrip");
                 Assert(group.Active != null,
                     "The launch menu test could not establish an active project.");
-                var actions = (FlowLayoutPanel)GetField(strip, "actionButtons");
-                var plus = (Button)GetField(strip, "newWindowButton");
+                var tabs = (ToolStrip)GetField(strip, "tabs");
+                ToolStripButton plus = tabs.Items.OfType<ToolStripButton>().Single(
+                    item => item.AccessibleName == "New VS Code window");
+                ToolStripButton projectTab = tabs.Items.OfType<ToolStripButton>().Single(
+                    item => item.Tag is Project);
                 var menuButton = (Button)GetField(strip, "menuButton");
-                actions.PerformLayout();
+                tabs.PerformLayout();
                 Assert(plus.AccessibleName == "New VS Code window",
                     "The new-window button did not expose an accessible name.");
-                Assert(actions.Controls.IndexOf(plus) + 1 ==
-                    actions.Controls.IndexOf(menuButton) &&
-                    actions.Controls.IndexOf(menuButton) == actions.Controls.Count - 1,
-                    "The plus button was not the control immediately before the group menu.");
-                Assert(plus.Right == menuButton.Left &&
-                    menuButton.Right == actions.ClientSize.Width &&
-                    actions.ClientRectangle.Contains(plus.Bounds) &&
-                    actions.ClientRectangle.Contains(menuButton.Bounds) &&
-                    actions.Right == strip.ClientSize.Width,
-                    "The plus/menu pair was not exactly adjacent, right-aligned, and fully visible.");
+                Assert(tabs.Items[tabs.Items.IndexOf(plus) - 1] == projectTab &&
+                    plus.Overflow == ToolStripItemOverflow.Never &&
+                    tabs.ClientRectangle.Contains(plus.Bounds),
+                    "The plus button was not placed as a visible non-overflowing item after the tabs.");
+                Assert(tabs.Right == menuButton.Left &&
+                    menuButton.Right == strip.ClientSize.Width,
+                    "The plus tab row was not directly adjacent to the far-right group menu.");
 
                 plus.PerformClick();
                 Pump();
@@ -1163,27 +1160,10 @@ namespace CodeWindowTabs
                 Assert(starts == 2 && Native.GetForegroundWindow() == projectWindow.Handle,
                     "A failed New Window launch did not restore the old project's focus.");
 
-                var tabs = (ToolStrip)GetField(strip, "tabs");
-                tabs.PerformLayout();
-                Point blank = Point.Empty;
-                bool foundBlank = false;
-                for (int x = tabs.ClientSize.Width - 2; x >= 0 && !foundBlank; x--)
-                {
-                    Point candidate = new Point(x, tabs.ClientSize.Height / 2);
-                    if (tabs.GetItemAt(candidate) != null ||
-                        tabs.OverflowButton.Visible &&
-                            tabs.OverflowButton.Bounds.Contains(candidate))
-                        continue;
-                    blank = candidate;
-                    foundBlank = true;
-                }
-                Assert(foundBlank, "The right-click launch test could not find blank strip space.");
-                SendMessage(tabs.Handle, wmRightButtonDown, (IntPtr)mouseButtonRight,
-                    MouseLParam(blank));
-                SendMessage(tabs.Handle, wmRightButtonUp, IntPtr.Zero, MouseLParam(blank));
+                plus.PerformClick();
                 Pump();
                 Assert(launchMenu.Visible,
-                    "Right-clicking blank strip space no longer opened the launch menu.");
+                    "The plus button could not reopen the launch menu after a failed launch.");
                 launchMenu.Close();
                 Assert(Native.TryFocus(strip.Handle),
                     "The cancelled launch test could not make the strip the foreground owner.");

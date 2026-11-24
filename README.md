@@ -65,7 +65,7 @@ the run.
 | Maximize or restore | Double-click the grip, or use the menu at the right of the strip. |
 | Open help | Use the three-dot group menu and choose **Help - user guide and troubleshooting**. It opens a non-blocking built-in Help popup, so you can keep switching tabs while it is open. |
 | Minimize or bring back | Minimize the visible editor. Restore a project from the Windows taskbar to bring the strip back. |
-| Open another project | Click the **+** button, or right-click blank strip space, then choose a detected edition and select **New Window** or **Open Folder...**. The same menu can configure a custom or portable executable. |
+| Open another project | Click the **+** button after the project tabs, then choose a detected edition and select **New Window** or **Open Folder...**. The same menu can configure a custom or portable executable. |
 | Keep a project separate | Right-click its tab and choose **Release this window**. The tab is not selected merely by opening the menu. The group menu retains **Release selected window** as a fallback. Use **Include released windows again** to return a released project. |
 | Close a project | Use the VS Code window's close button. VS Code continues to handle its normal save prompts. |
 | Exit the utility | Choose **Exit and release all windows** from the strip menu or notification-area icon. |
@@ -100,9 +100,10 @@ insertion line, preserves the same active project and window state, and does not
 detach a window or create another group. Leaving the strip or losing capture
 cancels the gesture without changing the order.
 
-The blank-bar launch menu reports detected Visual Studio Code and Visual Studio
-Code Insiders installations in that order, followed by configured custom or
-portable executables. Standard per-user installations are discovered under
+The launch menu opened by the **+** button reports detected Visual Studio Code
+and Visual Studio Code Insiders installations in that order, followed by
+configured custom or portable executables. Standard per-user installations are
+discovered under
 `%LOCALAPPDATA%\Programs`, with the legacy current-user and Program Files roots
 retained as fallbacks. Every edition provides **New Window** and **Open Folder...**.
 Launching invokes the executable directly with an explicit `--new-window`
@@ -254,6 +255,14 @@ supplemental automation, not a substitute for that live desktop validation.
 7. If a custom launch fails, confirm that its executable still exists and can run.
    Choose the custom executable again after it is moved, or use a detected Stable
    or Insiders entry.
+
+## Future enhancements
+
+These are backlog ideas, not current behavior:
+
+- Add a **Settings** section to the three-dot group menu for persistent preferences.
+- Add an optional blank-strip right-click launcher, controlled by a setting in that
+  future Settings section.
 
 ## Contributing
 
