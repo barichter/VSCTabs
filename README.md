@@ -6,9 +6,10 @@ Studio Code or Visual Studio Code Insiders window; selecting a tab restores that
 project's editors, Explorer, terminals, and agent chat while the other managed
 projects remain open and minimized.
 
-**Current version: 0.2.9 (`v0.2.9`)** — an interaction-focused pre-1.0 release
-with end-user Help. The version communicates that the app is usable but not yet
-mature.
+**Current source version: 0.2.10.** This branch prepares the future `v0.2.10`
+release; that tag is created only after the distribution pull request is merged.
+This is an interaction-focused pre-1.0 release with end-user Help. The version
+communicates that the app is usable but not yet mature.
 
 For normal use, see the [end-user guide](docs/user-guide.md).
 
@@ -30,20 +31,32 @@ desktop and current user. It does not manage other users or Windows sessions.
 
 ## Quick start
 
-From a repository checkout on Windows:
+From a repository checkout or trusted download, compute the executable's SHA-256
+and compare it with the first field in `dist\SHA256SUMS.txt` before running it:
 
 ```cmd
-build.cmd
-artifacts\CodeWindowTabs.exe
+powershell -NoProfile -Command "$expected=([IO.File]::ReadAllText('dist\SHA256SUMS.txt').Trim() -split '\s+')[0]; $sha=[Security.Cryptography.SHA256]::Create(); $stream=[IO.File]::OpenRead('dist\CodeWindowTabs.exe'); try { $actual=[BitConverter]::ToString($sha.ComputeHash($stream)).Replace('-','') } finally { $stream.Dispose(); $sha.Dispose() }; Write-Host ('Expected: {0}' -f $expected); Write-Host ('Actual:   {0}' -f $actual); if ($expected -ne $actual) { Write-Error 'SHA-256 mismatch; do not run this executable.'; exit 1 }"
 ```
+
+Do not launch the executable unless the command completes without an error and
+the displayed hashes are identical. Only after a match:
+
+```cmd
+dist\CodeWindowTabs.exe
+```
+
+The checksum establishes byte identity only; obtain `dist\SHA256SUMS.txt` from the
+same trusted source as the executable. To build from reviewed source instead, run
+`build.cmd`. It writes `artifacts\CodeWindowTabs.exe`, which is not covered by the
+`dist\SHA256SUMS.txt` entry.
 
 Then open two project folders in separate VS Code windows. The utility discovers
 eligible windows automatically, normally within about one second. It is safe to
 start the utility either before or after opening the projects.
 
-The build has no package downloads. The produced executable is unsigned, so
-Windows may warn that its publisher is unknown. Build locally or otherwise use
-only a binary whose provenance you trust.
+The build has no package downloads. The committed executable is unsigned, so
+Windows may warn that its publisher is unknown. A matching checksum does not
+create publisher identity.
 
 Run the regression harness with:
 
@@ -166,12 +179,16 @@ tests/
   InteractionTests.cs
 docs/
   user-guide.md    End-user controls, recovery, troubleshooting, and privacy
+dist/
+  CodeWindowTabs.exe
+  SHA256SUMS.txt
 build.cmd
 test.cmd
 ```
 
-Build and test output belongs in ignored `artifacts\`; source control contains no
-executables or release ZIP files.
+Build and test output belongs in ignored `artifacts\`. The reviewed
+`dist\CodeWindowTabs.exe` is the only tracked executable exception in the
+repository; its checksum is recorded in `dist\SHA256SUMS.txt`.
 
 ## Verification status
 
@@ -271,10 +288,150 @@ commands, testing expectations, and issue/PR guidance.
 
 ## Release artifacts
 
-The `v0.2.9` tag identifies the source release; no prebuilt EXE or ZIP download
-is included or committed. Build `artifacts\CodeWindowTabs.exe` from reviewed
-source using the commands above. CI currently validates the build and
-native-window tests but does not publish binaries.
+The release commit prepared for `v0.2.10` contains:
+
+- `dist\CodeWindowTabs.exe` — reviewed prebuilt Windows executable;
+- `dist\SHA256SUMS.txt` — SHA-256 checksum for the exact committed bytes.
+
+`artifacts\CodeWindowTabs.exe` remains the local, ignored build output. CI
+validates source builds and native-window tests. Before publication, maintainers
+must verify the approved `dist` binary's version, signature state, and checksum,
+merge the distribution pull request, and then create `v0.2.10` at the release
+commit. Creating the tag or GitHub release is not part of the distribution commit.
+
+## Code signing
+
+The committed `dist\CodeWindowTabs.exe` is currently unsigned. Before wider
+distribution, use either a code-signing certificate in a protected certificate
+store or Microsoft Azure Artifact Signing (the service formerly named Azure
+Trusted Signing). Artifact Signing and signing-tool details below follow
+Microsoft's current
+[Artifact Signing integration guide](https://learn.microsoft.com/en-us/azure/artifact-signing/how-to-signing-integrations).
+
+### Azure Artifact Signing prerequisites
+
+For a publicly distributed Windows executable:
+
+- Use a Microsoft Entra tenant and a paid Azure subscription. Register the
+  `Microsoft.CodeSigning` resource provider in the subscription, then create an
+  Artifact Signing account in a
+  [supported region](https://learn.microsoft.com/en-us/azure/artifact-signing/quickstart).
+- Complete organization or individual identity validation in the Azure portal
+  and create a certificate profile associated with that validated identity. A
+  completed identity validation is required before a profile can be created; use
+  a **Public Trust** profile for normal public distribution. Private Trust and
+  test profiles have different trust guarantees.
+- Assign the signing identity **Artifact Signing Certificate Profile Signer**,
+  preferably at the individual certificate-profile scope. Provisioning an
+  account/profile requires at least Contributor. Managing identity validation
+  requires **Artifact Signing Identity Verifier** (and at least Reader at
+  subscription scope). See
+  [Artifact Signing resources and roles](https://learn.microsoft.com/en-us/azure/artifact-signing/concept-resources-roles)
+  and [Assign roles in Artifact Signing](https://learn.microsoft.com/en-us/azure/artifact-signing/tutorial-assign-roles).
+- Install a supported Windows SDK `signtool.exe` and the current Artifact Signing
+  client tools. Microsoft currently documents minimum SignTool file version
+  `10.0.2261.755` and does not support SDK version 20348 with this Dlib. The
+  supported integration also requires the .NET runtime and Visual C++
+  redistributable used by the Dlib. The all-in-one installer obtains the
+  coordinated dependencies:
+
+  ```powershell
+  winget install -e --id Microsoft.Azure.ArtifactSigningClientTools
+  ```
+
+- The Dlib authenticates with `DefaultAzureCredential`. For interactive local
+  signing, sign in with `az login`, select the subscription with `az account set`,
+  and ensure that Entra identity has the profile Signer role. Automation may use
+  a managed identity, workload identity, or environment/service-principal
+  credential; prefer federated or managed identity over a stored client secret.
+  The metadata file can use `ExcludeCredentials` to omit unwanted credential
+  types from the default chain. Credential values do not belong in source
+  control.
+
+The manual Dlib is available in the Microsoft
+[`Microsoft.ArtifactSigning.Client`](https://www.nuget.org/packages/Microsoft.ArtifactSigning.Client)
+NuGet package (or download/extract the package from that page). For example:
+
+```powershell
+nuget.exe install Microsoft.ArtifactSigning.Client -x
+```
+
+Use the package's `bin\x64\Azure.CodeSigning.Dlib.dll` with x64 SignTool, or the
+matching x86 file with x86 SignTool. The package retains that Dlib filename even
+though the service is now named Artifact Signing.
+
+Create a real `metadata.json` outside the repository. It must contain:
+
+```json
+{
+  "Endpoint": "https://<region>.codesigning.azure.net",
+  "CodeSigningAccountName": "<Artifact Signing account name>",
+  "CertificateProfileName": "<certificate profile name>",
+  "CorrelationId": "<optional build or workflow identifier>"
+}
+```
+
+`Endpoint` is required and must match the region of the account and profile;
+`CodeSigningAccountName` and `CertificateProfileName` are required.
+`CorrelationId` is optional and is only an opaque request-correlation value.
+The optional `ExcludeCredentials` array can restrict the Dlib's
+`DefaultAzureCredential` chain to intended credential types. Its values are the
+credential class names from the selected Azure Identity client, such as
+`EnvironmentCredential`, `ManagedIdentityCredential`, `WorkloadIdentityCredential`,
+`VisualStudioCredential`, `VisualStudioCodeCredential`, `AzureCliCredential`,
+`AzurePowerShellCredential`, `AzureDeveloperCliCredential`, and
+`InteractiveBrowserCredential`. Keep account data, tenant/service-principal
+configuration, and the metadata file outside the repository unless your
+organization's review process has explicitly approved them; never place
+credential values in the JSON.
+
+After authentication is available, sign the executable with matching
+architectures for SignTool and the Dlib:
+
+```cmd
+"<Windows SDK bin>\x64\signtool.exe" sign /v /debug /fd SHA256 /tr "http://timestamp.acs.microsoft.com" /td SHA256 /dlib "<Artifact Signing package>\bin\x64\Azure.CodeSigning.Dlib.dll" /dmdf "<metadata directory>\metadata.json" "dist\CodeWindowTabs.exe"
+```
+
+`/tr` is the RFC 3161 timestamp service and `/td SHA256` selects the timestamp
+digest. Timestamping is critical because Artifact Signing certificates have
+short validity (currently three days); without a valid timestamp, a signature
+will not continue to verify after the certificate expires. The command above uses
+Microsoft's recommended public RSA timestamp authority.
+
+Verify the signed executable under the Authenticode policy, and then re-hash the
+modified bytes:
+
+```cmd
+"<Windows SDK bin>\x64\signtool.exe" verify /pa /v "dist\CodeWindowTabs.exe"
+powershell -NoProfile -Command "$sha=[Security.Cryptography.SHA256]::Create(); $stream=[IO.File]::OpenRead('dist\CodeWindowTabs.exe'); try { $hash=[BitConverter]::ToString($sha.ComputeHash($stream)).Replace('-','') } finally { $stream.Dispose(); $sha.Dispose() }; [IO.File]::WriteAllText('dist\SHA256SUMS.txt',$hash + '  CodeWindowTabs.exe' + [Environment]::NewLine,[Text.Encoding]::ASCII); Write-Host $hash"
+```
+
+Signing changes the executable, so the checksum must be regenerated only after a
+successful signature verification and must be updated in the same release change
+as the signed executable.
+
+### Local certificate-store signing
+
+For a certificate already installed in the current user's protected `My`
+certificate store, retain the standard Windows SignTool workflow:
+
+```cmd
+signtool sign /sha1 %SIGN_CERT_THUMBPRINT% /fd SHA256 /tr "%SIGN_TIMESTAMP_URL%" /td SHA256 "dist\CodeWindowTabs.exe"
+signtool verify /pa /v "dist\CodeWindowTabs.exe"
+powershell -NoProfile -Command "$sha=[Security.Cryptography.SHA256]::Create(); $stream=[IO.File]::OpenRead('dist\CodeWindowTabs.exe'); try { $hash=[BitConverter]::ToString($sha.ComputeHash($stream)).Replace('-','') } finally { $stream.Dispose(); $sha.Dispose() }; [IO.File]::WriteAllText('dist\SHA256SUMS.txt',$hash + '  CodeWindowTabs.exe' + [Environment]::NewLine,[Text.Encoding]::ASCII); Write-Host $hash"
+```
+
+`SIGN_CERT_THUMBPRINT` identifies the selected store certificate;
+`SIGN_TIMESTAMP_URL` is the RFC 3161 endpoint supplied by its CA. Add `/sm` when
+the selected certificate is intentionally in the local-computer store. See
+[Microsoft's SignTool guidance](https://learn.microsoft.com/en-us/windows/win32/seccrypto/using-signtool-to-sign-a-file).
+
+Never commit `.pfx`, `.p12`, `.snk`, `.key`, private keys, passwords, access tokens,
+client secrets, or credential-bearing environment files. Prefer a protected
+certificate store, hardware-backed key, Artifact Signing, or another managed
+signing service over a repository file. Generated signing clients, metadata with
+real organization details, and temporary signing artifacts stay outside the
+repository.
 
 ## Licensing
 
