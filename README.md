@@ -6,7 +6,7 @@ Studio Code or Visual Studio Code Insiders window; selecting a tab restores that
 project's editors, Explorer, terminals, and agent chat while the other managed
 projects remain open and minimized.
 
-**Current version: 0.2.7 (`v0.2.7`)** — an interaction-focused pre-1.0 release
+**Current version: 0.2.8 (`v0.2.8`)** — an interaction-focused pre-1.0 release
 with end-user Help. The version communicates that the app is usable but not yet
 mature.
 
@@ -262,7 +262,7 @@ commands, testing expectations, and issue/PR guidance.
 
 ## Release artifacts
 
-The `v0.2.7` tag identifies the source release; no prebuilt EXE or ZIP download
+The `v0.2.8` tag identifies the source release; no prebuilt EXE or ZIP download
 is included or committed. Build `artifacts\CodeWindowTabs.exe` from reviewed
 source using the commands above. CI currently validates the build and
 native-window tests but does not publish binaries.
