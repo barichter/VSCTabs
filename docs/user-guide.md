@@ -73,10 +73,10 @@ member keeps the survivor active when possible.
 
 The layout is intentionally fixed: exactly two panes, no divider or ratio control,
 no persistence, and no detach. The combined body must be at least 600 pixels wide
-to provide two 300-pixel panes. **Open side by side** is disabled when the group is
-already split or the target is the active or invalid tab. A valid target on a
-too-narrow body remains actionable so the utility can explain the width problem;
-widen the group and retry after that warning.
+and 180 pixels tall to provide two 300-pixel-wide panes. **Open side by side** is
+disabled when the group is already split or the target is the active or invalid
+tab. A valid target on an undersized body remains actionable so the utility can
+explain the width or height problem; resize the group and retry after that warning.
 
 ## Opening Visual Studio Code
 
@@ -159,8 +159,8 @@ in supported locations are guaranteed to be discovered.
 
 ### Open side by side is disabled or a pane cannot be placed
 
-- Widen the VS Code group so its shared body is at least 600 pixels wide, giving
-  each pane at least 300 pixels.
+- Resize the VS Code group so its shared body is at least 600 pixels wide and
+  180 pixels tall, giving each pane at least 300 pixels of width.
 - Select a normal managed tab other than the active tab, right-click it, and retry.
 - Use a normal tab click to leave split if it is already open.
 - If Windows reports a placement or restore problem, bring the affected VS Code

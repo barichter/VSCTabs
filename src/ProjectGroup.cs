@@ -45,6 +45,11 @@ namespace CodeWindowTabs
         private const int ForegroundSettleMilliseconds = 500;
         private const int MinimumPaneWidth = 300;
         private const int MinimumPaneHeight = 180;
+        private const string SideBySideSizeOperation = "open-side-by-side-size";
+        private const string SideBySideWidthInsufficientState = "width-insufficient";
+        private const string SideBySideHeightInsufficientState = "height-insufficient";
+        private const string SideBySideWidthAndHeightInsufficientState =
+            "width-and-height-insufficient";
         internal readonly List<Project> Projects = new List<Project>();
         private readonly Dictionary<IntPtr, int> excluded = new Dictionary<IntPtr, int>();
         private readonly Dictionary<string, string> warningStates = new Dictionary<string, string>();
@@ -319,14 +324,29 @@ namespace CodeWindowTabs
                 !Projects.Contains(Active) || !Projects.Contains(right) ||
                 IsSideBySide || !CanUseWindow(Active) || !CanUseWindow(right))
                 return false;
-            if (!CanFitSideBySide(Body))
+            bool fitsWidth = CanFitSideBySideWidth(Body);
+            bool fitsHeight = CanFitSideBySideHeight(Body);
+            if (!fitsWidth || !fitsHeight)
             {
-                ReportFailure("open-side-by-side-width", "too-narrow",
-                    "Open side by side needs a group body at least " +
-                    (MinimumPaneWidth * 2) + " pixels wide so each pane has " +
-                    MinimumPaneWidth + " usable pixels. Widen the VS Code group and try again.");
+                if (!fitsWidth && !fitsHeight)
+                    ReportFailure(SideBySideSizeOperation,
+                        SideBySideWidthAndHeightInsufficientState,
+                        "Open side by side needs a group body at least " +
+                        (MinimumPaneWidth * 2) + " pixels wide and " + MinimumPaneHeight +
+                        " pixels tall (" + MinimumPaneWidth + " pixels per pane). " +
+                        "Increase the VS Code group's width and height, then try again.");
+                else if (!fitsWidth)
+                    ReportFailure(SideBySideSizeOperation, SideBySideWidthInsufficientState,
+                        "Open side by side needs a group body at least " +
+                        (MinimumPaneWidth * 2) + " pixels wide so each pane has " +
+                        MinimumPaneWidth + " usable pixels. Increase the group's width and try again.");
+                else
+                    ReportFailure(SideBySideSizeOperation, SideBySideHeightInsufficientState,
+                        "Open side by side needs a group body at least " +
+                        MinimumPaneHeight + " pixels tall. Increase the group's height and try again.");
                 return false;
             }
+            ClearFailure(SideBySideSizeOperation);
 
             List<WindowSnapshot> previous;
             if (!TryCapture(Projects.Where(project => project == Active || project == right ||
@@ -365,7 +385,6 @@ namespace CodeWindowTabs
 
             SideBySideLeft = Active;
             SideBySideRight = right;
-            ClearFailure("open-side-by-side-width");
             ClearFailure("open-side-by-side-capture");
             ClearFailure("open-side-by-side-place");
             Changed = true;
@@ -880,9 +899,19 @@ namespace CodeWindowTabs
 
         private static bool CanFitSideBySide(Rectangle body)
         {
-            return !body.IsEmpty && body.Width >= MinimumPaneWidth * 2 &&
-                body.Width - body.Width / 2 >= MinimumPaneWidth &&
-                body.Height >= MinimumPaneHeight;
+            return !body.IsEmpty && CanFitSideBySideWidth(body) &&
+                CanFitSideBySideHeight(body);
+        }
+
+        private static bool CanFitSideBySideWidth(Rectangle body)
+        {
+            return body.Width >= MinimumPaneWidth * 2 &&
+                body.Width - body.Width / 2 >= MinimumPaneWidth;
+        }
+
+        private static bool CanFitSideBySideHeight(Rectangle body)
+        {
+            return body.Height >= MinimumPaneHeight;
         }
 
         private static void GetSideBySideBounds(Rectangle body, out Rectangle left,

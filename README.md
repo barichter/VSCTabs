@@ -73,7 +73,7 @@ the run.
 | Action | How |
 | --- | --- |
 | Select or reorder a project | Click a tab to select it. While side by side is open, clicking any managed tab returns to normal single-window mode and selects that project. Drag a visible tab until the insertion line appears to reorder it; a short click without roughly 4 pixels of movement still selects normally. Keyboard input goes to that VS Code window. |
-| Open two projects | Right-click a non-active tab and choose **Open side by side**. The active project is the left pane and the captured tab is the right pane. The action is disabled for the active tab, an invalid window, or an existing split; a body narrower than two 300-pixel panes is rejected with a warning. |
+| Open two projects | Right-click a non-active tab and choose **Open side by side**. The active project is the left pane and the captured tab is the right pane. The action is disabled for the active tab, an invalid window, or an existing split; a body must be at least 600 pixels wide and 180 pixels tall. |
 | Move the group | Drag the dotted grip at the left of the tabs or drag blank strip space. Drag the VS Code title bar only in single-window mode. A group drag moves both split panes and their shared strip. A short click without roughly 4 pixels of movement does not start a drag. |
 | Resize | In single-window mode, resize the visible editor. A side-by-side pair uses the shared group width and height; moving, minimizing, maximizing, or otherwise invalidating either pane exits split mode. |
 | Maximize or restore | Double-click the grip, or use the menu at the right of the strip. Both split panes maximize and restore together through the shared group body. |
@@ -129,8 +129,8 @@ hiding its partner.
 The existing strip remains above the combined body. Group drag and maximize or
 restore apply to that body, then recompute both panes transactionally. The layout
 has no divider, ratio, third pane, detach operation, or persisted state. A shared
-body must be at least 600 pixels wide so each pane receives at least 300 pixels;
-otherwise entry is rejected with a warning.
+body must be at least 600 pixels wide and 180 pixels tall so each pane receives
+at least 300 pixels of width; otherwise entry is rejected with a warning.
 
 A normal click on any managed tab exits side-by-side and uses normal single-window
 selection. Closing, releasing, externally minimizing, maximizing, moving, or
@@ -232,10 +232,11 @@ were run successfully on a Windows desktop after the root-layout refactor:
   switching, inactive minimization, release/reinclude, geometry, maximize/restore,
   drag, failed-placement rollback, warning deduplication, release-all, and the
   side-by-side matrix. The split cases cover target validation, 300-pixel minimum
-  panes, equal geometry, both visible members, focus changes, click exit, group
-  drag, maximize/restore, active and inactive release, close/scan repair, external
-  minimize/maximize/move repair, partial-placement rollback, the captured tab-menu
-  command, checked member tabs, and original-state restoration.
+  pane width, 180-pixel body height, equal geometry, both visible members, focus
+  changes, click exit, group drag, maximize/restore, active and inactive release,
+  close/scan repair, external minimize/maximize/move repair, partial-placement
+  rollback, the captured tab-menu command, checked member tabs, and original-state
+  restoration.
 - `git diff --check` is part of the repository-maintenance validation.
 
 The test harness uses disposable WinForms windows and does not prove live Visual
@@ -294,8 +295,8 @@ supplemental automation, not a substitute for that live desktop validation.
 - Drag reorder starts on tabs in the main strip; advanced reorder within an
   overflow dropdown is not supported.
 - Side by side supports exactly two fixed 50/50 panes. There is no divider, ratio
-  adjustment, third pane, persistence, or detach, and entry requires at least
-  300 pixels per pane.
+  adjustment, third pane, persistence, or detach, and entry requires a combined
+  body at least 600 pixels wide and 180 pixels tall (300 pixels per pane).
 - Does not elevate, group non-VS Code applications, or manage other sessions.
 - Display and window configurations outside the tested scope can still exhibit
   Win32 placement restrictions or focus timing differences.
@@ -317,10 +318,11 @@ supplemental automation, not a substitute for that live desktop validation.
    once and retry the action. The next successful operation clears the current
    warning state.
 7. If **Open side by side** is disabled, choose a different valid, non-active tab
-   and leave any existing split first. If it warns about width, resize the group
-   wider than 600 usable pixels and retry. Use a normal tab click to leave split.
-   If Windows reports a pane placement problem, restore the affected pane from
-   the taskbar; the utility attempts to roll both panes back first.
+   and leave any existing split first. If its size warning appears, resize the
+   group to at least 600 usable pixels wide and 180 pixels tall and retry. Use a
+   normal tab click to leave split. If Windows reports a pane placement problem,
+   restore the affected pane from the taskbar; the utility attempts to roll both
+   panes back first.
 8. If a custom launch fails, confirm that its executable still exists and can run.
    Choose the custom executable again after it is moved, or use a detected Stable
    or Insiders entry.

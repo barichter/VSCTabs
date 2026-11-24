@@ -20,6 +20,8 @@ namespace CodeWindowTabs
             Run("failed placement preserves the valid group state and warning is deduplicated", TestFailedPlacement);
             Run("side-by-side entry validates targets, enforces width, and creates equal panes",
                 TestSideBySideEntry);
+            Run("side-by-side entry reports insufficient height without committing state",
+                TestSideBySideFitWarnings);
             Run("side-by-side foreground, selection, drag, and maximize transitions remain valid",
                 TestSideBySideTransitions);
             Run("split-member release, close, and external invalidation repair the group",
@@ -303,6 +305,85 @@ namespace CodeWindowTabs
                 second.Close();
                 third.Close();
                 unrelated.Close();
+                Pump();
+            }
+        }
+
+        private static void TestSideBySideFitWarnings()
+        {
+            Rectangle work = Screen.PrimaryScreen.WorkingArea;
+            Rectangle narrow = NarrowBounds(work, 70, 75);
+            TestWindow first = new TestWindow("Split fit A - Visual Studio Code",
+                narrow);
+            TestWindow second = new TestWindow("Split fit B - Visual Studio Code",
+                NarrowBounds(work, 130, 115));
+            try
+            {
+                Pump();
+                int placements = 0;
+                var warnings = new List<string>();
+                var group = new ProjectGroup(delegate(IntPtr window, Rectangle bounds)
+                {
+                    placements++;
+                    return Native.Place(window, bounds);
+                });
+                group.Warning = delegate(string message) { warnings.Add(message); };
+                group.Scan(new List<IntPtr> { first.Handle, second.Handle }, first.Handle);
+                Project active = group.Projects.First(p => p.Window == first.Handle);
+                Project target = group.Projects.First(p => p.Window == second.Handle);
+
+                Rectangle widthOnlyBody = group.Body;
+                Assert(widthOnlyBody.Width < 600 && widthOnlyBody.Height >= 180,
+                    "The width-only warning test did not start with insufficient width.");
+                placements = 0;
+                Assert(!group.OpenSideBySide(target) && !group.OpenSideBySide(target),
+                    "Width-only side-by-side entry unexpectedly succeeded.");
+                Assert(warnings.Count == 1 && placements == 0 &&
+                    warnings[0].IndexOf("width", StringComparison.OrdinalIgnoreCase) >= 0,
+                    "Width-only entry did not deduplicate its width warning before placement.");
+
+                Rectangle wide = WideBounds(work, 70, 75);
+                first.Bounds = new Rectangle(wide.X, wide.Y, wide.Width, 170);
+                Pump();
+                group.Observe();
+                Rectangle heightOnlyBody = group.Body;
+                Assert(heightOnlyBody.Width >= 600 && heightOnlyBody.Height < 180,
+                    "The height regression did not produce a width-valid, height-invalid body.");
+                placements = 0;
+                Assert(!group.OpenSideBySide(target) && !group.OpenSideBySide(target),
+                    "Height-only side-by-side entry unexpectedly succeeded.");
+                Assert(warnings.Count == 2 &&
+                    warnings[1].IndexOf("height", StringComparison.OrdinalIgnoreCase) >= 0 &&
+                    warnings[1].IndexOf("180", StringComparison.Ordinal) >= 0 &&
+                    warnings[1].IndexOf("width", StringComparison.OrdinalIgnoreCase) < 0,
+                    "A height-only rejection reused the width warning or omitted its height limit.");
+                Assert(!group.IsSideBySide && group.SideBySideLeft == null &&
+                    group.SideBySideRight == null && group.Active == active &&
+                    group.Body == heightOnlyBody && placements == 0,
+                    "A height-only rejection committed split state or attempted placement.");
+                Assert(!Native.IsIconic(first.Handle) && Native.IsIconic(second.Handle),
+                    "A height-only rejection changed the visible project state.");
+
+                first.Bounds = new Rectangle(narrow.X, narrow.Y, narrow.Width, 170);
+                Pump();
+                group.Observe();
+                Assert(group.Body.Width < 600 && group.Body.Height < 180,
+                    "The combined warning test did not produce width and height failures.");
+                placements = 0;
+                Assert(!group.OpenSideBySide(target) && !group.OpenSideBySide(target),
+                    "Combined width-and-height entry unexpectedly succeeded.");
+                Assert(warnings.Count == 3 &&
+                    warnings[2].IndexOf("width", StringComparison.OrdinalIgnoreCase) >= 0 &&
+                    warnings[2].IndexOf("height", StringComparison.OrdinalIgnoreCase) >= 0 &&
+                    placements == 0,
+                    "A combined rejection did not provide one actionable size warning.");
+                Assert(group.ReleaseAll().Count == 0,
+                    "The fit-warning test could not restore its windows.");
+            }
+            finally
+            {
+                first.Close();
+                second.Close();
                 Pump();
             }
         }
