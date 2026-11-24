@@ -25,6 +25,15 @@ packages/
 *.zip
 *.nupkg
 
+# The sole prebuilt executable exception is the reviewed release binary.
+!dist/CodeWindowTabs.exe
+
+# Signing material (never commit private keys or credentials)
+*.pfx
+*.p12
+*.snk
+*.key
+
 # Visual Studio and other IDE state
 .vs/
 .vscode/

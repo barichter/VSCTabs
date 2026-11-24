@@ -14,6 +14,28 @@ changing the project itself.
 
 New eligible windows normally appear in the strip within about one second.
 
+## Verify and start
+
+The reviewed prebuilt executable is in `dist\CodeWindowTabs.exe`. Before you
+launch it, run this from the repository or download root:
+
+```cmd
+powershell -NoProfile -Command "$expected=([IO.File]::ReadAllText('dist\SHA256SUMS.txt').Trim() -split '\s+')[0]; $sha=[Security.Cryptography.SHA256]::Create(); $stream=[IO.File]::OpenRead('dist\CodeWindowTabs.exe'); try { $actual=[BitConverter]::ToString($sha.ComputeHash($stream)).Replace('-','') } finally { $stream.Dispose(); $sha.Dispose() }; Write-Host ('Expected: {0}' -f $expected); Write-Host ('Actual:   {0}' -f $actual); if ($expected -ne $actual) { Write-Error 'SHA-256 mismatch; do not run this executable.'; exit 1 }"
+```
+
+Stop if the command reports an error or the displayed hashes differ. Obtain a
+fresh copy of both files from a trusted source. If they match, then launch the
+utility:
+
+```cmd
+dist\CodeWindowTabs.exe
+```
+
+The checksum detects changed bytes; it does not prove publisher identity. The
+distribution executable is currently unsigned, so only accept it when the source
+of both the executable and checksum is trusted. You can instead build
+`artifacts\CodeWindowTabs.exe` from reviewed source with `build.cmd`.
+
 ## Common controls
 
 | Task | How to do it |
@@ -117,8 +139,11 @@ the tray and relaunch it.
 
 ### Windows warns about an unknown publisher
 
-Code Window Tabs is currently distributed as an unsigned executable. Build from
-reviewed source or run only a binary whose origin you trust.
+Code Window Tabs is currently distributed as an unsigned executable. First
+verify `dist\CodeWindowTabs.exe` against `dist\SHA256SUMS.txt` as described in
+[Verify and start](#verify-and-start); do not launch it on a mismatch. A checksum
+does not establish publisher identity. Build from reviewed source if you cannot
+obtain both files from a source you trust.
 
 ## Limits
 

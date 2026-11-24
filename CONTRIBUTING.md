@@ -46,9 +46,13 @@ installed VS Code binaries or modify their real user configuration.
 - Add or update focused native-window tests when behavior changes.
 - Keep scripts relative to the repository root and do not commit generated
   executables, test binaries, ZIP files, IDE state, or other files under
-  `artifacts\`.
+  `artifacts\`. The sole reviewed release-binary exception is
+  `dist\CodeWindowTabs.exe`, updated together with `dist\SHA256SUMS.txt`. All
+  other executables and signing material remain untracked.
 - Remove machine-specific absolute paths and sensitive data from code, docs, logs,
   screenshots, and issue attachments.
+- Never commit `.pfx`, `.p12`, `.snk`, `.key`, private keys, passwords, access
+  tokens, client secrets, or credential-bearing environment files.
 
 If a change affects window discovery, focus, geometry, DPI, monitors, minimize or
 restore behavior, validate it manually on Windows with both Visual Studio Code
