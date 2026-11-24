@@ -5,9 +5,9 @@ using System.Windows.Forms;
 
 [assembly: AssemblyTitle("Code Window Tabs")]
 [assembly: AssemblyDescription("Group live Visual Studio Code project windows on Windows")]
-[assembly: AssemblyVersion("0.2.8.0")]
-[assembly: AssemblyFileVersion("0.2.8.0")]
-[assembly: AssemblyInformationalVersion("0.2.8")]
+[assembly: AssemblyVersion("0.2.9.0")]
+[assembly: AssemblyFileVersion("0.2.9.0")]
+[assembly: AssemblyInformationalVersion("0.2.9")]
 
 namespace CodeWindowTabs
 {
