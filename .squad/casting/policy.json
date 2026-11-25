@@ -1,0 +1,11 @@
+{
+  "version": 1,
+  "currentUniverse": "Alien",
+  "universePerAssignment": 1,
+  "legacyNamesAllowed": false,
+  "reservedNames": [
+    "Scribe",
+    "Ralph",
+    "@copilot"
+  ]
+}
