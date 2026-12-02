@@ -34,6 +34,12 @@ namespace CodeWindowTabs
             Run("tab reorder target calculation, identity, and cancellation", TestTabReorder);
             Run("ToolStrip item and captured mouse routes drive tab reorder", TestTabDragEventRouting);
             Run("group menu Help item opens the built-in end-user popup", TestHelpMenu);
+            Run("Help starts unselected and preserves guide selection on reactivation",
+                TestHelpSelectionAndActivation);
+            Run("Help keeps Close visible at manual scales, larger fonts, and compact sizes",
+                TestHelpLayout);
+            Run("Help Enter and Escape close from both the guide and Close button",
+                TestHelpKeyboard);
             Run("no-active strip collapses a prior high-DPI layout height", TestNoActiveStripHeight);
             Run("plus button opens the detected-edition launch menu", TestNewWindowButton);
             Run("window location monitor delivers active-window movement events",
@@ -1003,6 +1009,165 @@ namespace CodeWindowTabs
                 strip.Dispose();
                 Pump();
             }
+        }
+
+        private static void TestHelpSelectionAndActivation()
+        {
+            const int wmChar = 0x0102;
+            const int emGetFirstVisibleLine = 0x00ce;
+            var launcher = new VsCodeLauncher(new TestExecutableStore(new string[0]),
+                delegate(string path) { return false; },
+                delegate(string path) { return false; },
+                delegate(ProcessStartInfo start) { return true; },
+                @"C:\Local AppData", @"C:\Program Files", @"C:\Program Files (x86)");
+            using (var strip = new TabStrip(delegate { return new List<IntPtr>(); }, launcher))
+            {
+                strip.Show();
+                Pump();
+                Invoke(strip, "ShowHelpDialog");
+                Pump();
+                var dialog = (HelpDialog)GetField(strip, "helpDialog");
+                TextBox guide = HelpGuide(dialog);
+                Button close = HelpClose(dialog);
+                Assert(guide.SelectionLength == 0,
+                    "Opening Help selected the guide before the user selected any text.");
+                Assert(close.Focused,
+                    "Opening Help did not give initial keyboard focus to Close.");
+                Assert(PreprocessKey(close, Keys.Tab), "Tab was not handled from Close.");
+                Pump();
+                Assert(guide.Focused, "Tab from Close did not focus the guide.");
+                Assert(PreprocessKey(guide, Keys.Tab), "Tab was not handled from the guide.");
+                Pump();
+                Assert(close.Focused, "Tab from the guide did not return to Close.");
+
+                guide.Focus();
+                guide.SelectAll();
+                Assert(guide.ShortcutsEnabled && guide.SelectedText == guide.Text,
+                    "The read-only guide did not allow selecting all text for copying.");
+                string text = guide.Text;
+                SendMessage(guide.Handle, wmChar, (IntPtr)'X', IntPtr.Zero);
+                Assert(guide.Text == text, "Typing changed the read-only guide.");
+                int start = guide.Text.IndexOf("TROUBLESHOOTING", StringComparison.Ordinal);
+                guide.Select(start, 30);
+                guide.ScrollToCaret();
+                Pump();
+                IntPtr firstLine = SendMessage(guide.Handle, emGetFirstVisibleLine,
+                    IntPtr.Zero, IntPtr.Zero);
+                Assert(firstLine.ToInt32() > 0, "The guide did not scroll to the selection.");
+                strip.Activate();
+                Pump();
+                Assert(!dialog.ContainsFocus,
+                    "The reactivation test did not first move focus away from Help.");
+                Invoke(strip, "ShowHelpDialog");
+                Pump();
+                Assert(object.ReferenceEquals(dialog, GetField(strip, "helpDialog")) &&
+                    strip.OwnedForms.Count(form => form is HelpDialog) == 1 &&
+                    !dialog.Modal && dialog.Visible,
+                    "Reopening Help did not reuse the existing modeless, owned dialog.");
+                Assert(guide.SelectionStart == start && guide.SelectionLength == 30 &&
+                    SendMessage(guide.Handle, emGetFirstVisibleLine,
+                        IntPtr.Zero, IntPtr.Zero) == firstLine,
+                    "Reactivating Help changed the user's selection or scroll position.");
+                close.PerformClick();
+                Pump();
+                Assert(GetField(strip, "helpDialog") == null,
+                    "Closing Help did not release the tab strip's dialog reference.");
+            }
+            Pump();
+        }
+
+        private static void TestHelpLayout()
+        {
+            using (var dialog = new HelpDialog())
+            {
+                dialog.Show();
+                Pump();
+                AssertHelpLayout(dialog, "default layout");
+            }
+            foreach (float scale in new[] { 1F, 1.25F, 1.5F, 2F })
+            {
+                using (var font = new Font(SystemFonts.MessageBoxFont.FontFamily,
+                    SystemFonts.MessageBoxFont.SizeInPoints * scale * 1.25F,
+                    SystemFonts.MessageBoxFont.Style))
+                using (var dialog = new HelpDialog())
+                {
+                    dialog.Font = font;
+                    dialog.Scale(new SizeF(scale, scale));
+                    dialog.Show();
+                    Pump();
+                    string scenario = scale.ToString("0.##") + "x manual scale / larger font";
+                    Assert(Screen.FromControl(dialog).WorkingArea.Contains(dialog.Bounds),
+                        scenario + ": the initial Help window extended beyond the working area.");
+                    AssertHelpLayout(dialog, scenario);
+                    dialog.Size = new Size((int)(360 * scale), (int)(280 * scale));
+                    Pump();
+                    AssertHelpLayout(dialog, scenario + " / compact window");
+                }
+            }
+            Pump();
+        }
+
+        private static void AssertHelpLayout(HelpDialog dialog, string scenario)
+        {
+            Button close = HelpClose(dialog);
+            TextBox guide = HelpGuide(dialog);
+            Assert(close.Visible && close.Width > 0 && close.Height > 0,
+                scenario + ": Close was not visible.");
+            Rectangle bounds = close.Parent.RectangleToScreen(close.Bounds);
+            for (Control parent = close.Parent; parent != null; parent = parent.Parent)
+            {
+                Assert(parent.RectangleToScreen(parent.ClientRectangle).Contains(bounds),
+                    scenario + ": Close " + bounds + " was clipped by " +
+                    parent.GetType().Name + " " +
+                    parent.RectangleToScreen(parent.ClientRectangle) + ".");
+            }
+            Size text = TextRenderer.MeasureText(close.Text, close.Font, Size.Empty,
+                TextFormatFlags.SingleLine);
+            Assert(close.ClientSize.Width >= text.Width && close.ClientSize.Height >= text.Height,
+                scenario + ": the Close button's client area clipped its label.");
+            Assert(guide.Visible && guide.ClientSize.Height >= guide.Font.Height * 2 &&
+                guide.RectangleToScreen(guide.ClientRectangle).Bottom <= bounds.Top,
+                scenario + ": the guide lost its readable area or overlapped Close.");
+        }
+
+        private static void TestHelpKeyboard()
+        {
+            foreach (Keys key in new[] { Keys.Enter, Keys.Escape })
+            {
+                foreach (bool focusGuide in new[] { false, true })
+                {
+                    using (var dialog = new HelpDialog())
+                    {
+                        dialog.Show();
+                        Pump();
+                        Control target = focusGuide ? (Control)HelpGuide(dialog) : HelpClose(dialog);
+                        Assert(target.Focus(), "Could not focus the Help keyboard test target.");
+                        Assert(PreprocessKey(target, key),
+                            key + " was not handled with " + target.GetType().Name + " focused.");
+                        Pump();
+                        Assert(dialog.IsDisposed || !dialog.Visible,
+                            key + " did not close the modeless Help window from " +
+                            target.GetType().Name + ".");
+                    }
+                }
+            }
+        }
+
+        private static TextBox HelpGuide(HelpDialog dialog)
+        {
+            return dialog.Controls.OfType<TableLayoutPanel>().Single()
+                .Controls.OfType<TextBox>().Single();
+        }
+
+        private static Button HelpClose(HelpDialog dialog)
+        {
+            return dialog.Controls.Find("helpCloseButton", true).OfType<Button>().Single();
+        }
+
+        private static bool PreprocessKey(Control target, Keys key)
+        {
+            Message message = Message.Create(target.Handle, 0x0100, (IntPtr)key, IntPtr.Zero);
+            return target.PreProcessMessage(ref message);
         }
 
         private static void TestNoActiveStripHeight()

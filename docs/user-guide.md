@@ -50,10 +50,16 @@ of both the executable and checksum is trusted. You can instead build
 | Release one project | Right-click its tab and choose **Release this window**. The window becomes independent. |
 | Bring released projects back | Open the three-dot menu and choose **Include released windows again**. |
 | Exit the utility | Open the three-dot menu or tray menu and choose **Exit and release all windows**. |
-| Open Help | Open the three-dot menu and choose **Help - user guide and troubleshooting**. A built-in popup opens with controls and recovery tips and does not block tab switching. |
+| Open Help | Open the three-dot menu and choose **Help - user guide and troubleshooting**. A resizable built-in popup opens with controls and recovery tips and does not block tab switching. |
 
 The three-dot button contains actions for the whole group. Right-clicking a tab
 contains actions for that one project.
+
+Help opens with **Close** focused. Press **Tab** to move between the guide and
+**Close**. You can scroll, select, and copy guide text with the usual Windows
+controls and **Ctrl+C**. Press **Enter** or **Escape** to close Help, even while
+reading the guide. Opening Help again brings back the same window without
+changing your selection or reading position.
 
 ## Opening Visual Studio Code
 

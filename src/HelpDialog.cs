@@ -1,3 +1,4 @@
+using System;
 using System.Drawing;
 using System.Windows.Forms;
 
@@ -71,15 +72,17 @@ into VS Code, change VS Code settings, collect telemetry, or use the network.";
 
         internal HelpDialog()
         {
+            SuspendLayout();
+            Font = SystemFonts.MessageBoxFont;
+            AutoScaleMode = AutoScaleMode.Dpi;
+            AutoScaleDimensions = new SizeF(96F, 96F);
             Text = "Code Window Tabs Help";
             StartPosition = FormStartPosition.CenterParent;
-            FormBorderStyle = FormBorderStyle.FixedDialog;
-            MaximizeBox = false;
+            FormBorderStyle = FormBorderStyle.Sizable;
             MinimizeBox = false;
             ShowInTaskbar = false;
             ClientSize = new Size(620, 520);
-            AutoScaleMode = AutoScaleMode.Dpi;
-            Font = SystemFonts.MessageBoxFont;
+            MinimumSize = new Size(380, 320);
 
             var layout = new TableLayoutPanel
             {
@@ -88,16 +91,17 @@ into VS Code, change VS Code settings, collect telemetry, or use the network.";
                 RowCount = 3,
                 Padding = new Padding(12)
             };
+            layout.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100F));
             layout.RowStyles.Add(new RowStyle(SizeType.AutoSize));
             layout.RowStyles.Add(new RowStyle(SizeType.Percent, 100F));
-            layout.RowStyles.Add(new RowStyle(SizeType.Absolute, 44F));
+            layout.RowStyles.Add(new RowStyle(SizeType.AutoSize));
 
             var heading = new Label
             {
                 AutoSize = true,
                 Dock = DockStyle.Fill,
-                Font = new Font(Font, FontStyle.Bold),
                 Padding = new Padding(0, 0, 0, 8),
+                TabStop = false,
                 Text = "Controls, recovery, and troubleshooting"
             };
             var guide = new TextBox
@@ -107,21 +111,30 @@ into VS Code, change VS Code settings, collect telemetry, or use the network.";
                 Multiline = true,
                 ReadOnly = true,
                 ScrollBars = ScrollBars.Vertical,
+                TabIndex = 0,
                 Text = UserGuideText,
                 WordWrap = true
             };
             var buttons = new FlowLayoutPanel
             {
+                AutoSize = true,
+                AutoSizeMode = AutoSizeMode.GrowAndShrink,
                 Dock = DockStyle.Fill,
                 FlowDirection = FlowDirection.RightToLeft,
-                Padding = new Padding(0, 8, 0, 0)
+                Margin = Padding.Empty,
+                Padding = new Padding(0, 8, 0, 0),
+                TabIndex = 1,
+                WrapContents = false
             };
             var close = new Button
             {
+                AutoSize = true,
+                AutoSizeMode = AutoSizeMode.GrowAndShrink,
                 DialogResult = DialogResult.OK,
                 Name = "helpCloseButton",
-                Text = "Close",
-                Width = 90
+                Padding = new Padding(12, 4, 12, 4),
+                TabIndex = 0,
+                Text = "Close"
             };
             close.Click += delegate { Close(); };
             buttons.Controls.Add(close);
@@ -131,13 +144,18 @@ into VS Code, change VS Code settings, collect telemetry, or use the network.";
             Controls.Add(layout);
             AcceptButton = close;
             CancelButton = close;
-            KeyPreview = true;
-            KeyDown += delegate(object sender, KeyEventArgs e)
-            {
-                if (e.KeyCode != Keys.Escape) return;
-                Close();
-                e.SuppressKeyPress = true;
-            };
+            guide.Select(0, 0);
+            ActiveControl = close;
+            ResumeLayout(true);
+        }
+
+        protected override void OnLoad(EventArgs e)
+        {
+            base.OnLoad(e);
+            Size available = Screen.FromControl(Owner ?? this).WorkingArea.Size;
+            MinimumSize = new Size(Math.Min(MinimumSize.Width, available.Width),
+                Math.Min(MinimumSize.Height, available.Height));
+            Size = new Size(Math.Min(Width, available.Width), Math.Min(Height, available.Height));
         }
     }
 }
