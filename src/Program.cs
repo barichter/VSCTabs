@@ -14,7 +14,7 @@ namespace CodeWindowTabs
     internal static class Program
     {
         [STAThread]
-        private static void Main()
+        private static void Main(string[] args)
         {
             bool first;
             using (var instance = new Mutex(true, @"Local\CodeWindowTabs-9AC3910A", out first))
@@ -23,11 +23,19 @@ namespace CodeWindowTabs
                 Application.EnableVisualStyles();
                 Application.SetCompatibleTextRenderingDefault(false);
                 VsCodeLauncher launcher = VsCodeLauncher.CreateDefault();
+                bool startInTray = StartupArguments.RequestsTrayMode(args);
+                var startup = new StartupRegistration(
+                    new CurrentUserStartupRegistrationStore(), Application.ExecutablePath);
                 using (var strip = new TabStrip(delegate
                 {
                     return Native.Windows(Native.CodePids(launcher.CustomExecutablePaths()));
-                }, launcher))
-                    Application.Run(strip);
+                }, launcher, null, startup, null, startInTray))
+                using (var context = new ApplicationContext(strip))
+                {
+                    strip.CreateControl();
+                    if (!startInTray) strip.Show();
+                    Application.Run(context);
+                }
             }
         }
     }

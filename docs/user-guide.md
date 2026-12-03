@@ -49,8 +49,11 @@ of both the executable and checksum is trusted. You can instead build
 | Open another project | Click the **+** button after the project tabs, then choose a VS Code edition and select **New Window** or **Open Folder...**. |
 | Release one project | Right-click its tab and choose **Release this window**. The window becomes independent. |
 | Bring released projects back | Open the three-dot menu and choose **Include released windows again**. |
+| Hide the strip | Right-click the tray icon and choose **Hide tab strip**. Managed windows remain grouped. |
+| Show the strip | Double-click the tray icon, or choose **Show tab strip** from its menu. |
+| Start at Windows sign-in | Choose **Start with Windows (in tray)** from the tray menu. The setting is opt-in and off by default. |
 | Exit the utility | Open the three-dot menu or tray menu and choose **Exit and release all windows**. |
-| Open Help | Open the three-dot menu and choose **Help - user guide and troubleshooting**. A resizable built-in popup opens with controls and recovery tips and does not block tab switching. |
+| Open Help | Choose Help from the tray menu or **Help - user guide and troubleshooting** from the three-dot menu. The resizable built-in popup does not block tab switching. |
 
 The three-dot button contains actions for the whole group. Right-clicking a tab
 contains actions for that one project.
@@ -60,6 +63,31 @@ Help opens with **Close** focused. Press **Tab** to move between the guide and
 controls and **Ctrl+C**. Press **Enter** or **Escape** to close Help, even while
 reading the guide. Opening Help again brings back the same window without
 changing your selection or reading position.
+
+## Tray operation and optional Windows startup
+
+Right-click the Code Window Tabs notification-area icon for a dedicated tray menu
+with **Show tab strip**, **Hide tab strip**, **Start with Windows (in tray)**,
+**Help**, and **Exit and release all windows**. Double-clicking the icon also
+restores the strip. Hiding is not exiting: managed group state is retained, window
+discovery continues, and the timer keeps processing while the strip remains
+hidden. The strip stays hidden until you show it again.
+
+**Start with Windows (in tray)** is a checked, opt-in setting and is off by
+default. Enabling it writes one `Code Window Tabs` value under
+`HKCU\Software\Microsoft\Windows\CurrentVersion\Run` for the current Windows
+user. The value contains only the quoted current executable path and an internal
+tray-start switch. This setting does not use an installer, Task Scheduler,
+service, elevation, machine-wide registry key, network access, or another
+application's startup entry.
+
+When Windows launches that entry, Code Window Tabs runs normally with its strip
+hidden and its notification-area icon visible. This is ordinary optional startup,
+not concealment from Windows. To disable it, reopen the tray menu and uncheck
+**Start with Windows (in tray)**. If the executable moved, turn the setting off
+and on again to replace Code Window Tabs' own command with the new path. Read or
+write failures are reported, and a failed operation does not mark the setting as
+successfully changed.
 
 ## Opening Visual Studio Code
 

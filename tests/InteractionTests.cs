@@ -24,6 +24,9 @@ namespace CodeWindowTabs
             Run("tab release preserves active selection, exclusion, and failure warnings", TestTabRelease);
             Run("right-click tab menu releases the captured project", TestTabMenuRelease);
             Run("VS Code discovery, custom storage, arguments, and launch failures", TestVsCodeLauncher);
+            Run("tray launch detection and current-user startup registration", TestStartupRegistration);
+            Run("tray commands retain state, keep timers active, and release only on exit",
+                TestTrayOperation);
             Run("window transitions retry, foreground settles, and failed focus rolls back", TestAtomicTabSwitch);
             Run("async placement matching compares state, geometry, and restore flags",
                 TestPlacementMatching);
@@ -417,6 +420,250 @@ namespace CodeWindowTabs
             Assert(checkedPaths.Count == checkedPaths.Distinct(
                 StringComparer.OrdinalIgnoreCase).Count(),
                 "Duplicate installation roots caused duplicate discovery checks.");
+        }
+
+        private static void TestStartupRegistration()
+        {
+            Assert(!StartupArguments.RequestsTrayMode(null) &&
+                !StartupArguments.RequestsTrayMode(new[] { "--other" }),
+                "An unrelated or missing command line was treated as a tray launch.");
+            Assert(StartupArguments.RequestsTrayMode(new[]
+                {
+                    "--other",
+                    "--TRAY"
+                }),
+                "The tray startup switch was not recognized independently of case or position.");
+
+            string executable = @"C:\Program Files\Code Window Tabs\CodeWindowTabs.exe";
+            string expected = "\"C:\\Program Files\\Code Window Tabs\\CodeWindowTabs.exe\" " +
+                StartupArguments.TraySwitch;
+            Assert(StartupRegistration.BuildCommandLine(executable) == expected,
+                "The startup command did not quote the executable path and append the tray switch.");
+            Assert(StartupRegistration.BuildCommandLine(@"C:\Portable\CodeWindowTabs.exe") ==
+                "\"C:\\Portable\\CodeWindowTabs.exe\" --tray",
+                "A path without spaces did not produce a deterministic startup command.");
+            Assert(StartupRegistration.QuoteArgument(@"C:\Portable\") ==
+                "\"C:\\Portable\\\\\"",
+                "A trailing separator was not escaped in the startup command.");
+
+            var store = new TestStartupRegistrationStore();
+            var registration = new StartupRegistration(store, executable);
+            bool? enabled;
+            string error;
+            Assert(registration.TryGetEnabled(out enabled, out error) &&
+                enabled.HasValue && !enabled.Value && error == null,
+                "A missing own Run entry was not reported as explicitly disabled.");
+            store.CommandLine = "\"old command\" --tray";
+            Assert(registration.TryGetEnabled(out enabled, out error) &&
+                enabled.HasValue && enabled.Value,
+                "An existing own Run entry was not reported as enabled.");
+
+            Assert(registration.TrySetEnabled(true, out enabled, out error) &&
+                enabled.HasValue && enabled.Value && store.CommandLine == expected &&
+                store.WriteAttempts == 1,
+                "Enabling startup did not replace only the injected current-user command.");
+            Assert(registration.TrySetEnabled(false, out enabled, out error) &&
+                enabled.HasValue && !enabled.Value && store.CommandLine == null &&
+                store.DeleteAttempts == 1,
+                "Disabling startup did not remove only the own injected entry.");
+
+            store.CommandLine = "\"C:\\Old Location\\CodeWindowTabs.exe\" --tray";
+            Assert(registration.TrySetEnabled(false, out enabled, out error),
+                "An old startup path could not be removed.");
+            string moved = @"D:\Moved Install\CodeWindowTabs.exe";
+            var movedRegistration = new StartupRegistration(store, moved);
+            Assert(movedRegistration.TrySetEnabled(true, out enabled, out error) &&
+                store.CommandLine == StartupRegistration.BuildCommandLine(moved),
+                "Toggle off/on could not replace a moved executable's startup command.");
+
+            int writesBeforeReadFailure = store.WriteAttempts;
+            int deletesBeforeReadFailure = store.DeleteAttempts;
+            store.FailRead = true;
+            enabled = true;
+            Assert(!registration.TryGetEnabled(out enabled, out error) &&
+                !enabled.HasValue && !String.IsNullOrEmpty(error),
+                "A failed read silently defaulted the startup state to enabled or disabled.");
+            Assert(store.WriteAttempts == writesBeforeReadFailure &&
+                store.DeleteAttempts == deletesBeforeReadFailure,
+                "A failed startup read changed persistent state.");
+
+            store.FailRead = false;
+            store.CommandLine = null;
+            store.FailWrite = true;
+            Assert(!registration.TrySetEnabled(true, out enabled, out error) &&
+                !enabled.HasValue && !String.IsNullOrEmpty(error) &&
+                store.CommandLine == null,
+                "A failed opt-in claimed success or changed the startup entry.");
+
+            store.CommandLine = expected;
+            store.FailDelete = true;
+            Assert(!registration.TrySetEnabled(false, out enabled, out error) &&
+                !enabled.HasValue && !String.IsNullOrEmpty(error) &&
+                store.CommandLine == expected,
+                "A failed disable claimed success or removed the startup entry.");
+        }
+
+        private static void TestTrayOperation()
+        {
+            Rectangle work = Screen.PrimaryScreen.WorkingArea;
+            var window = new TestWindow("Tray operation - Visual Studio Code",
+                new Rectangle(work.Left + 90, work.Top + 80, 560, 350));
+            var handles = new List<IntPtr> { window.Handle };
+            var launcher = new VsCodeLauncher(new TestExecutableStore(new string[0]),
+                delegate(string path) { return false; },
+                delegate(string path) { return false; },
+                delegate(ProcessStartInfo start) { return true; },
+                @"C:\Local AppData", @"C:\Program Files", @"C:\Program Files (x86)");
+            var store = new TestStartupRegistrationStore
+            {
+                CommandLine = "\"C:\\External\\CodeWindowTabs.exe\" --tray"
+            };
+            string executable = @"C:\Code Window Tabs\CodeWindowTabs.exe";
+            var registration = new StartupRegistration(store, executable);
+            var warnings = new List<string>();
+            int discoveries = 0;
+            var strip = new TabStrip(delegate
+            {
+                discoveries++;
+                return new List<IntPtr>(handles);
+            }, launcher, null, registration, delegate(string message)
+            {
+                warnings.Add(message);
+            }, true);
+            try
+            {
+                strip.CreateControl();
+                Pump();
+                var timer = (System.Windows.Forms.Timer)GetField(strip, "timer");
+                timer.Interval = 10;
+                Invoke(strip, "UpdateGroup", true);
+                Pump();
+
+                var group = (ProjectGroup)GetField(strip, "group");
+                var tray = (NotifyIcon)GetField(strip, "tray");
+                var trayMenu = (ContextMenuStrip)GetField(strip, "trayMenu");
+                var groupMenu = (ContextMenuStrip)GetField(strip, "menu");
+                Assert(!strip.Visible && timer.Enabled && group.Projects.Count == 1,
+                    "Tray startup did not keep the strip hidden while beginning discovery.");
+                Assert(!object.ReferenceEquals(trayMenu, groupMenu) &&
+                    object.ReferenceEquals(tray.ContextMenuStrip, trayMenu),
+                    "The notification icon did not own a dedicated tray menu.");
+
+                ToolStripMenuItem show = trayMenu.Items.OfType<ToolStripMenuItem>()
+                    .Single(item => item.Text == "Show tab strip");
+                ToolStripMenuItem hide = trayMenu.Items.OfType<ToolStripMenuItem>()
+                    .Single(item => item.Text == "Hide tab strip");
+                ToolStripMenuItem startup = trayMenu.Items.OfType<ToolStripMenuItem>()
+                    .Single(item => item.Text == "Start with Windows (in tray)");
+                ToolStripMenuItem help = trayMenu.Items.OfType<ToolStripMenuItem>()
+                    .Single(item => item.Text == "Help");
+                ToolStripMenuItem exit = trayMenu.Items.OfType<ToolStripMenuItem>()
+                    .Single(item => item.Text == "Exit and release all windows");
+                Invoke(strip, "UpdateTrayMenuState");
+                Assert(startup.Checked && show.Enabled && !hide.Enabled,
+                    "The tray menu did not reflect the external startup state and hidden strip.");
+
+                help.PerformClick();
+                Pump();
+                var dialog = (HelpDialog)GetField(strip, "helpDialog");
+                Assert(!strip.Visible && dialog != null && dialog.Visible && !dialog.Modal &&
+                    strip.OwnedForms.Count(form => form is HelpDialog) == 1,
+                    "Tray Help did not open as the strip's modeless owned dialog while hidden.");
+                help.PerformClick();
+                Pump();
+                Assert(object.ReferenceEquals(dialog, GetField(strip, "helpDialog")) &&
+                    strip.OwnedForms.Count(form => form is HelpDialog) == 1,
+                    "Opening tray Help twice created a second Help instance.");
+                dialog.Close();
+                Pump();
+
+                show.PerformClick();
+                Pump();
+                Assert(strip.Visible && group.Projects.Count == 1 &&
+                    group.Active != null,
+                    "Showing from the tray did not restore strip and group access.");
+                Invoke(strip, "UpdateTrayMenuState");
+                Assert(!show.Enabled && hide.Enabled,
+                    "The tray show/hide commands did not update after the strip was shown.");
+                hide.PerformClick();
+                Pump();
+                Assert(!strip.Visible && group.Projects.Count == 1 && timer.Enabled,
+                    "Hiding the strip stopped the timer or discarded managed group state.");
+
+                int beforeHiddenUpdate = discoveries;
+                Invoke(strip, "UpdateGroup", true);
+                Assert(discoveries == beforeHiddenUpdate + 1 && !strip.Visible,
+                    "Updating the hidden strip made it reappear or skipped discovery.");
+                beforeHiddenUpdate = discoveries;
+                for (int attempt = 0; attempt < 30 && discoveries == beforeHiddenUpdate; attempt++)
+                    Pump();
+                Assert(discoveries > beforeHiddenUpdate && !strip.Visible,
+                    "The timer stopped discovering while the strip was hidden.");
+
+                show.PerformClick();
+                Pump();
+                Assert(strip.Visible, "The hidden strip could not be shown a second time.");
+
+                store.CommandLine = null;
+                Invoke(strip, "UpdateTrayMenuState");
+                Assert(!startup.Checked && startup.Enabled,
+                    "The tray setting did not reflect an externally removed own Run entry.");
+                store.CommandLine = StartupRegistration.BuildCommandLine(executable);
+                Invoke(strip, "UpdateTrayMenuState");
+                Assert(startup.Checked,
+                    "The tray setting did not reflect an externally added own Run entry.");
+
+                int warningCount = warnings.Count;
+                store.FailRead = true;
+                Invoke(strip, "UpdateTrayMenuState");
+                Assert(startup.Checked && !startup.Enabled && warnings.Count == warningCount + 1,
+                    "A failed read silently toggled the checked state or hid the error.");
+                store.FailRead = false;
+                store.CommandLine = null;
+                Invoke(strip, "UpdateTrayMenuState");
+                Assert(!startup.Checked && startup.Enabled,
+                    "Startup status did not recover after the read failure ended.");
+
+                warningCount = warnings.Count;
+                store.FailWrite = true;
+                startup.PerformClick();
+                Assert(!startup.Checked && startup.Enabled && store.CommandLine == null &&
+                    warnings.Count == warningCount + 1,
+                    "A failed startup opt-in claimed success or hid its error.");
+                store.FailWrite = false;
+                startup.PerformClick();
+                Assert(startup.Checked &&
+                    store.CommandLine == StartupRegistration.BuildCommandLine(executable),
+                    "A healthy opt-in did not check the menu and write the current executable.");
+
+                warningCount = warnings.Count;
+                store.FailDelete = true;
+                startup.PerformClick();
+                Assert(startup.Checked && warnings.Count == warningCount + 1 &&
+                    store.CommandLine == StartupRegistration.BuildCommandLine(executable),
+                    "A failed startup disable claimed success or removed the own entry.");
+                store.FailDelete = false;
+
+                hide.PerformClick();
+                Pump();
+                Assert(!strip.Visible && group.Projects.Count == 1,
+                    "The tray exit test could not leave a managed group hidden.");
+                Project project = group.Projects[0];
+                Rectangle original = project.OriginalBounds;
+                exit.PerformClick();
+                Pump();
+                Assert(!strip.Visible && group.Projects.Count == 0 &&
+                    project.Alive && !Native.IsIconic(project.Window) &&
+                    BoundsEqual(Native.Bounds(project.Window), original, 1),
+                    "Tray exit did not retain the existing release-and-restore behavior.");
+            }
+            finally
+            {
+                if (!strip.IsDisposed) strip.Dispose();
+                Pump();
+                window.Close();
+                Pump();
+            }
         }
 
         private static void TestAtomicTabSwitch()
@@ -1399,12 +1646,12 @@ namespace CodeWindowTabs
             return field.GetValue(target);
         }
 
-        private static void Invoke(object target, string name)
+        private static object Invoke(object target, string name, params object[] arguments)
         {
             MethodInfo method = target.GetType().GetMethod(name,
                 BindingFlags.Instance | BindingFlags.NonPublic);
             Assert(method != null, "The UI test could not find method " + name + ".");
-            method.Invoke(target, null);
+            return method.Invoke(target, arguments);
         }
 
         private static void SetField(object target, string name, object value)
@@ -1481,6 +1728,43 @@ namespace CodeWindowTabs
                 if (ThrowOnSave) throw new IOException("Injected settings write failure.");
                 Paths = paths.ToArray();
                 Saves++;
+            }
+        }
+
+        private sealed class TestStartupRegistrationStore : IStartupRegistrationStore
+        {
+            internal string CommandLine;
+            internal int ReadAttempts;
+            internal int WriteAttempts;
+            internal int DeleteAttempts;
+            internal bool FailRead;
+            internal bool FailWrite;
+            internal bool FailDelete;
+
+            public bool TryRead(out string commandLine, out string error)
+            {
+                ReadAttempts++;
+                commandLine = CommandLine;
+                error = FailRead ? "Injected startup read failure." : null;
+                return !FailRead;
+            }
+
+            public bool TryWrite(string value, out string error)
+            {
+                WriteAttempts++;
+                error = FailWrite ? "Injected startup write failure." : null;
+                if (FailWrite) return false;
+                CommandLine = value;
+                return true;
+            }
+
+            public bool TryDelete(out string error)
+            {
+                DeleteAttempts++;
+                error = FailDelete ? "Injected startup delete failure." : null;
+                if (FailDelete) return false;
+                CommandLine = null;
+                return true;
             }
         }
     }

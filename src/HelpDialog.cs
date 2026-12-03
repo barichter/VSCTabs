@@ -43,6 +43,27 @@ choose Include released windows again.
 The three-dot menu contains actions for the whole group. A tab's right-click menu
 contains actions for that individual project.
 
+TRAY OPERATION
+
+Right-click the Code Window Tabs notification-area icon for Show tab strip,
+Hide tab strip, Start with Windows (in tray), Help, and Exit and release all windows.
+Double-clicking the icon or choosing Show tab strip restores the strip and its
+keyboard access. Hiding the strip does not release managed windows; discovery and
+timer processing continue in the background.
+
+Start with Windows (in tray) is off by default. When enabled, Code Window Tabs
+stores one Run command for the current Windows user so Windows starts the quoted
+current executable with a tray-start switch. It does not install a service, use
+Task Scheduler, request elevation, or change another user's or application's
+setting. At that startup, the process runs normally with the strip hidden and the
+tray icon visible; this is not concealment from Windows.
+
+To disable automatic startup, reopen the tray menu and uncheck Start with Windows
+(in tray). If you moved the executable, toggle the setting off and back on to
+replace Code Window Tabs' command with its new path. Tray errors remain visible
+and the check mark is updated only after the startup setting can be read or
+changed successfully.
+
 RECOVERY
 
 Close projects with VS Code's normal close button. VS Code continues to handle
@@ -152,10 +173,25 @@ into VS Code, change VS Code settings, collect telemetry, or use the network.";
         protected override void OnLoad(EventArgs e)
         {
             base.OnLoad(e);
-            Size available = Screen.FromControl(Owner ?? this).WorkingArea.Size;
+            FitToWorkingArea();
+        }
+
+        protected override void OnShown(EventArgs e)
+        {
+            base.OnShown(e);
+            FitToWorkingArea();
+        }
+
+        private void FitToWorkingArea()
+        {
+            Rectangle available = Screen.FromControl(Owner ?? this).WorkingArea;
             MinimumSize = new Size(Math.Min(MinimumSize.Width, available.Width),
                 Math.Min(MinimumSize.Height, available.Height));
-            Size = new Size(Math.Min(Width, available.Width), Math.Min(Height, available.Height));
+            Size = new Size(Math.Min(Width, available.Width),
+                Math.Min(Height, available.Height));
+            Location = new Point(
+                Math.Max(available.Left, Math.Min(Left, available.Right - Width)),
+                Math.Max(available.Top, Math.Min(Top, available.Bottom - Height)));
         }
     }
 }

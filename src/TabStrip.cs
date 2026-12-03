@@ -1,7 +1,9 @@
 using System;
 using System.Collections.Generic;
 using System.Drawing;
+using System.IO;
 using System.Linq;
+using System.Security;
 using System.Windows.Forms;
 
 namespace CodeWindowTabs
@@ -11,12 +13,15 @@ namespace CodeWindowTabs
         private readonly ProjectGroup group = new ProjectGroup();
         private readonly Func<List<IntPtr>> discover;
         private readonly VsCodeLauncher launcher;
+        private readonly StartupRegistration startupRegistration;
         private readonly Action<Form> showHelp;
+        private readonly Action<string> warningObserver;
         private readonly Timer timer = new Timer();
         private readonly ToolStrip tabs = new ProjectTabs();
         private readonly Label grip = new Label();
         private readonly Button menuButton = new Button();
         private readonly ContextMenuStrip menu = new ContextMenuStrip();
+        private readonly ContextMenuStrip trayMenu = new ContextMenuStrip();
         private readonly ContextMenuStrip tabMenu = new ContextMenuStrip();
         private readonly ContextMenuStrip launchMenu = new ContextMenuStrip();
         private readonly NotifyIcon tray = new NotifyIcon();
@@ -24,9 +29,20 @@ namespace CodeWindowTabs
         private readonly ToolStripMenuItem maximize = new ToolStripMenuItem();
         private readonly ToolStripMenuItem release = new ToolStripMenuItem("Release selected window");
         private readonly ToolStripMenuItem releaseTab = new ToolStripMenuItem("Release this window");
+        private readonly ToolStripMenuItem trayShow =
+            new ToolStripMenuItem("Show tab strip");
+        private readonly ToolStripMenuItem trayHide =
+            new ToolStripMenuItem("Hide tab strip");
+        private readonly ToolStripMenuItem trayStart =
+            new ToolStripMenuItem("Start with Windows (in tray)");
+        private readonly ToolStripMenuItem trayHelp =
+            new ToolStripMenuItem("Help");
+        private readonly ToolStripMenuItem trayExit =
+            new ToolStripMenuItem("Exit and release all windows");
         private readonly Font tabFont = new Font("Segoe UI", 9F);
         private readonly DragGesture groupDrag = new DragGesture(4);
         private readonly DragGesture tabDrag = new DragGesture(4);
+        private Icon trayIcon;
         private Control dragCapture;
         private HelpDialog helpDialog;
         private Native.WindowLocationMonitor locationMonitor;
@@ -37,22 +53,37 @@ namespace CodeWindowTabs
         private bool launchMenuActionInProgress;
         private bool launchMenuClosePending;
         private bool launchHandoffStarted;
+        private bool stripHiddenByUser;
         private bool suppressGroupMenuFocusRestore;
         private bool suppressNextTabClick;
         private bool closing;
+        private bool resourcesDisposed;
         private bool stackWarningShown;
         private int ticks;
 
         internal TabStrip(Func<List<IntPtr>> discoverWindows, VsCodeLauncher vsCodeLauncher)
-            : this(discoverWindows, vsCodeLauncher, null) { }
+            : this(discoverWindows, vsCodeLauncher, null,
+                new StartupRegistration(new CurrentUserStartupRegistrationStore(),
+                    Application.ExecutablePath), null, false) { }
 
         internal TabStrip(Func<List<IntPtr>> discoverWindows, VsCodeLauncher vsCodeLauncher,
             Action<Form> helpDialog)
+            : this(discoverWindows, vsCodeLauncher, helpDialog,
+                new StartupRegistration(new CurrentUserStartupRegistrationStore(),
+                    Application.ExecutablePath), null, false) { }
+
+        internal TabStrip(Func<List<IntPtr>> discoverWindows, VsCodeLauncher vsCodeLauncher,
+            Action<Form> helpDialog, StartupRegistration startup,
+            Action<string> reportWarning, bool startInTray)
         {
             if (vsCodeLauncher == null) throw new ArgumentNullException("vsCodeLauncher");
+            if (startup == null) throw new ArgumentNullException("startup");
             discover = discoverWindows;
             launcher = vsCodeLauncher;
             showHelp = helpDialog;
+            startupRegistration = startup;
+            warningObserver = reportWarning;
+            stripHiddenByUser = startInTray;
             launcher.Warning = ShowRuntimeWarning;
             group.Warning = ShowRuntimeWarning;
             group.Changed = true;
@@ -149,8 +180,7 @@ namespace CodeWindowTabs
             help.Click += delegate
             {
                 suppressGroupMenuFocusRestore = true;
-                if (showHelp == null) ShowHelpDialog();
-                else showHelp(this);
+                OpenHelp();
             };
             menu.Items.Add(help);
             menu.Items.Add(new ToolStripSeparator());
@@ -190,18 +220,166 @@ namespace CodeWindowTabs
                 RestoreProjectFocusIfOwned();
             };
 
-            tray.Icon = SystemIcons.Application;
+            trayMenu.AccessibleName = "Code Window Tabs tray menu";
+            trayShow.AccessibleName = trayShow.Text;
+            trayShow.ToolTipText = "Show the tab strip and restore keyboard access.";
+            trayShow.Click += delegate { ShowTabStrip(); };
+            trayHide.AccessibleName = trayHide.Text;
+            trayHide.ToolTipText = "Keep the strip hidden without releasing managed windows.";
+            trayHide.Click += delegate { HideTabStrip(); };
+            trayStart.AccessibleName = trayStart.Text;
+            trayStart.ToolTipText = "Start Code Window Tabs for the current Windows user.";
+            trayStart.Click += delegate { ToggleStartupRegistration(); };
+            trayHelp.AccessibleName = trayHelp.Text;
+            trayHelp.ToolTipText = "Open the built-in Code Window Tabs end-user guide.";
+            trayHelp.Click += delegate { OpenHelp(); };
+            trayExit.AccessibleName = trayExit.Text;
+            trayExit.ToolTipText = "Exit Code Window Tabs and restore managed windows.";
+            trayExit.Click += delegate { Close(); };
+            trayMenu.Items.Add(trayShow);
+            trayMenu.Items.Add(trayHide);
+            trayMenu.Items.Add(new ToolStripSeparator());
+            trayMenu.Items.Add(trayStart);
+            trayMenu.Items.Add(new ToolStripSeparator());
+            trayMenu.Items.Add(trayHelp);
+            trayMenu.Items.Add(new ToolStripSeparator());
+            trayMenu.Items.Add(trayExit);
+            trayMenu.Opening += delegate { UpdateTrayMenuState(); };
+            UpdateTrayVisibilityCommands();
+
+            trayIcon = LoadApplicationIcon();
+            tray.Icon = trayIcon ?? SystemIcons.Application;
             tray.Text = Text + " " + Application.ProductVersion;
-            tray.ContextMenuStrip = menu;
-            tray.DoubleClick += delegate { if (group.Active == null) Show(); else group.Select(group.Active, false, true); PositionStrip(); };
+            tray.ContextMenuStrip = trayMenu;
+            tray.DoubleClick += delegate { ShowTabStrip(); };
             tray.Visible = true;
             timer.Interval = 100;
             timer.Tick += delegate { UpdateGroup(++ticks % 10 == 0); };
-            Shown += delegate { BeginInvoke(new Action(delegate { UpdateGroup(true); timer.Start(); })); };
+            timer.Start();
+            Shown += delegate { BeginInvoke(new Action(delegate { UpdateGroup(true); })); };
             locationMonitor = new Native.WindowLocationMonitor(WindowLocationChanged);
         }
 
         protected override bool ShowWithoutActivation { get { return true; } }
+
+        private Icon LoadApplicationIcon()
+        {
+            try
+            {
+                return Icon.ExtractAssociatedIcon(Application.ExecutablePath);
+            }
+            catch (ArgumentException)
+            {
+            }
+            catch (IOException)
+            {
+            }
+            catch (SecurityException)
+            {
+            }
+            return null;
+        }
+
+        private void ShowTabStrip()
+        {
+            stripHiddenByUser = false;
+            if (WindowState == FormWindowState.Minimized) WindowState = FormWindowState.Normal;
+            Show();
+            Project active = group.Active;
+            if (active != null) group.Select(active, false, true);
+            PositionStrip();
+            if (IsHandleCreated)
+            {
+                Activate();
+                BringToFront();
+                menuButton.Focus();
+            }
+            UpdateTrayVisibilityCommands();
+        }
+
+        private void HideTabStrip()
+        {
+            stripHiddenByUser = true;
+            Hide();
+            UpdateTrayVisibilityCommands();
+        }
+
+        private void UpdateTrayVisibilityCommands()
+        {
+            bool stripVisible = Visible && !stripHiddenByUser;
+            trayShow.Enabled = !stripVisible;
+            trayHide.Enabled = stripVisible;
+        }
+
+        private void UpdateTrayMenuState()
+        {
+            UpdateTrayVisibilityCommands();
+            RefreshStartupState();
+        }
+
+        private void RefreshStartupState()
+        {
+            bool? enabled;
+            string error;
+            if (!startupRegistration.TryGetEnabled(out enabled, out error))
+            {
+                MarkStartupStateUnavailable();
+                ShowRuntimeWarning(error);
+                return;
+            }
+            if (enabled.HasValue) ApplyStartupState(enabled.Value);
+        }
+
+        private void ToggleStartupRegistration()
+        {
+            bool desired = !trayStart.Checked;
+            bool? enabled;
+            string error;
+            if (startupRegistration.TrySetEnabled(desired, out enabled, out error))
+            {
+                if (enabled.HasValue) ApplyStartupState(enabled.Value);
+                return;
+            }
+
+            bool? actual;
+            string readError;
+            if (startupRegistration.TryGetEnabled(out actual, out readError))
+            {
+                if (actual.HasValue) ApplyStartupState(actual.Value);
+            }
+            else
+            {
+                MarkStartupStateUnavailable();
+                if (!String.IsNullOrEmpty(readError))
+                    error = (String.IsNullOrEmpty(error) ? String.Empty : error + " ") +
+                        readError;
+            }
+            ShowRuntimeWarning(String.IsNullOrEmpty(error)
+                ? "Code Window Tabs could not update the startup setting."
+                : error);
+        }
+
+        private void ApplyStartupState(bool enabled)
+        {
+            trayStart.Checked = enabled;
+            trayStart.Enabled = true;
+            trayStart.ToolTipText = enabled
+                ? "Code Window Tabs starts with Windows for the current user and opens in the tray."
+                : "Code Window Tabs does not start automatically for the current Windows user.";
+        }
+
+        private void MarkStartupStateUnavailable()
+        {
+            trayStart.Enabled = false;
+            trayStart.ToolTipText =
+                "The startup setting could not be read. Reopen this menu to retry.";
+        }
+
+        private void OpenHelp()
+        {
+            if (showHelp == null) ShowHelpDialog();
+            else showHelp(this);
+        }
 
         private void WindowLocationChanged(IntPtr window)
         {
@@ -559,6 +737,7 @@ namespace CodeWindowTabs
             IntPtr foreground = Native.GetForegroundWindow();
             return foreground == Handle ||
                 IsForegroundMenu(menu, foreground) ||
+                IsForegroundMenu(trayMenu, foreground) ||
                 IsForegroundMenu(tabMenu, foreground) ||
                 IsForegroundMenu(launchMenu, foreground) ||
                 IsForegroundMenu(tabs.OverflowButton.DropDown, foreground);
@@ -589,7 +768,7 @@ namespace CodeWindowTabs
 
         private void UpdateGroup(bool scan)
         {
-            if (closing || menu.Visible || tabMenu.Visible || launchMenu.Visible ||
+            if (closing || menu.Visible || trayMenu.Visible || tabMenu.Visible || launchMenu.Visible ||
                 tabs.OverflowButton.DropDown.Visible || groupDrag.Dragging ||
                 tabDrag.PointerPending) return;
             if (scan || group.Active != null && !group.Active.Alive) group.Scan(discover());
@@ -606,7 +785,9 @@ namespace CodeWindowTabs
 
         private void ShowRuntimeWarning(string message)
         {
-            if (closing || !tray.Visible) return;
+            if (closing) return;
+            if (warningObserver != null) warningObserver(message);
+            if (!tray.Visible) return;
             tray.ShowBalloonTip(6000, "Code Window Tabs needs attention", message, ToolTipIcon.Warning);
         }
 
@@ -682,6 +863,11 @@ namespace CodeWindowTabs
 
         private void PositionStrip()
         {
+            if (stripHiddenByUser)
+            {
+                if (Visible) Hide();
+                return;
+            }
             var active = group.Active;
             int h = group.StripHeight;
             grip.Width = h;
@@ -739,8 +925,13 @@ namespace CodeWindowTabs
 
         protected override void Dispose(bool disposing)
         {
-            if (disposing)
+            bool disposeOwned = disposing && !resourcesDisposed;
+            if (disposeOwned)
             {
+                resourcesDisposed = true;
+                closing = true;
+                timer.Stop();
+                tray.Visible = false;
                 if (helpDialog != null && !helpDialog.IsDisposed) helpDialog.Close();
                 if (locationMonitor != null)
                 {
@@ -748,7 +939,9 @@ namespace CodeWindowTabs
                     locationMonitor = null;
                 }
                 timer.Dispose();
+                tray.ContextMenuStrip = null;
                 tray.Dispose();
+                trayMenu.Dispose();
                 menu.Dispose();
                 tabMenu.Dispose();
                 ClearMenuItems(launchMenu);
@@ -756,7 +949,15 @@ namespace CodeWindowTabs
                 tips.Dispose();
             }
             base.Dispose(disposing);
-            if (disposing) tabFont.Dispose();
+            if (disposeOwned)
+            {
+                tabFont.Dispose();
+                if (trayIcon != null)
+                {
+                    trayIcon.Dispose();
+                    trayIcon = null;
+                }
+            }
         }
 
         private sealed class ProjectTabs : ToolStrip
