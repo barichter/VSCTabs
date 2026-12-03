@@ -15,12 +15,93 @@ jobs:
 
     steps:
       - name: Check out source
-        uses: actions/checkout@v4
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          fetch-depth: 0
+          persist-credentials: false
 
-      - name: Build
-        shell: cmd
-        run: call build.cmd
+      - name: Verify clean output state
+        shell: pwsh
+        run: |
+          if (Test-Path -LiteralPath artifacts) {
+            Remove-Item -LiteralPath artifacts -Recurse -Force
+          }
+          $status = @(git status --porcelain --untracked-files=all)
+          if ($LASTEXITCODE -ne 0 -or $status.Count -ne 0) {
+            throw "Checkout is not clean before release gates: $($status -join [Environment]::NewLine)"
+          }
+
+      - name: Verify deterministic build
+        shell: pwsh
+        run: |
+          $workspace = $env:GITHUB_WORKSPACE
+          & (Join-Path $workspace 'build.cmd')
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $artifact = Join-Path $workspace 'artifacts\CodeWindowTabs.exe'
+          $firstArtifact = Join-Path $workspace 'artifacts\CodeWindowTabs.first.exe'
+          Copy-Item -LiteralPath $artifact -Destination $firstArtifact -Force
+          & (Join-Path $workspace 'build.cmd')
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $first = [IO.File]::ReadAllBytes((Resolve-Path $firstArtifact))
+          $second = [IO.File]::ReadAllBytes((Resolve-Path $artifact))
+          if ($first.Length -ne $second.Length) {
+            throw 'Deterministic build length differs between clean builds.'
+          }
+          for ($i = 0; $i -lt $second.Length; $i++) {
+            if ($second[$i] -ne $first[$i]) {
+              throw "Deterministic build mismatch at byte offset $i."
+            }
+          }
+          $releaseTags = @(
+            git -C $workspace tag --points-at HEAD |
+              Where-Object { $_ -cmatch '^v[0-9]+\.[0-9]+\.[0-9]+$' }
+          )
+          if ($releaseTags.Count -gt 1) {
+            throw "Multiple release tags point at HEAD: $($releaseTags -join ', ')."
+          }
+          if ($releaseTags.Count -eq 0) {
+            Write-Host 'No release tag points at this feature/branch build; reviewed dist comparison is deferred to the tagged release gate.'
+            exit 0
+          }
+          $reviewed = Join-Path $workspace 'dist\CodeWindowTabs.exe'
+          $reviewedBytes = [IO.File]::ReadAllBytes((Resolve-Path $reviewed))
+          if ($second.Length -ne $reviewedBytes.Length) {
+            throw 'Tagged deterministic build length differs from the reviewed binary.'
+          }
+          for ($i = 0; $i -lt $second.Length; $i++) {
+            if ($second[$i] -ne $reviewedBytes[$i]) {
+              throw "Tagged build does not match the reviewed binary at byte offset $i."
+            }
+          }
 
       - name: Run native-window tests
         shell: cmd
-        run: call test.cmd
+        run: |
+          call "%GITHUB_WORKSPACE%\test.cmd"
+          if errorlevel 1 exit /b %errorlevel%
+
+      - name: Stage strict tag package
+        if: github.ref_type == 'tag'
+        shell: cmd
+        run: |
+          call "%GITHUB_WORKSPACE%\release.cmd"
+          if errorlevel 1 exit /b %errorlevel%
+
+      - name: Verify strict tag package
+        if: github.ref_type == 'tag'
+        shell: cmd
+        run: |
+          if not exist "%GITHUB_WORKSPACE%\verify-release.cmd" (
+            echo ERROR: Kane-owned verify-release.cmd is required for the release gate.
+            exit /b 1
+          )
+          call "%GITHUB_WORKSPACE%\verify-release.cmd" unsigned
+          if errorlevel 1 exit /b %errorlevel%
+
+      - name: Verify packaging left source clean
+        shell: pwsh
+        run: |
+          $status = @(git status --porcelain --untracked-files=all)
+          if ($LASTEXITCODE -ne 0 -or $status.Count -ne 0) {
+            throw "Packaging changed tracked or untracked source: $($status -join [Environment]::NewLine)"
+          }

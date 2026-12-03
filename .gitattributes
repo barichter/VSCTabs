@@ -19,3 +19,9 @@
 *.jpg binary
 *.jpeg binary
 *.zip binary
+
+# Append-only Squad state merges without conflicts.
+.squad/decisions.md merge=union
+.squad/agents/*/history.md merge=union
+.squad/log/** merge=union
+.squad/orchestration-log/** merge=union

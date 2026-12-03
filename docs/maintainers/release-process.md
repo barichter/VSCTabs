@@ -1,0 +1,202 @@
+# Maintainer Release Process
+
+This is a local preparation checklist. It does not authorize publishing a GitHub
+Release, changing repository visibility, modifying GitHub settings, or applying
+repository metadata.
+
+Public copy for users stays in [README.md](../../README.md),
+[docs/user-guide.md](../user-guide.md), and
+[docs/release-notes/v0.2.10.md](../release-notes/v0.2.10.md).
+
+## Current v0.2.10 contract
+
+The version is 0.2.10 in:
+
+- `src\Program.cs` (`AssemblyVersion`, `AssemblyFileVersion`, and
+  `AssemblyInformationalVersion`);
+- `src\app.manifest`; and
+- the `v0.2.10` Git tag.
+
+The current candidate release package interface is:
+
+```text
+artifacts\release\
+  CodeWindowTabs.exe
+  CodeWindowTabs-v0.2.10-windows.zip
+  SHA256SUMS.txt
+```
+
+The ZIP may contain only these files, with paths at the ZIP root:
+
+```text
+CodeWindowTabs.exe
+LICENSE
+README.md
+docs/user-guide.md
+```
+
+`SHA256SUMS.txt` must contain one lowercase or uppercase SHA-256 value and the
+final filename for each attached binary/archive:
+
+```text
+<sha256>  CodeWindowTabs.exe
+<sha256>  CodeWindowTabs-v0.2.10-windows.zip
+```
+
+The executable attached separately and the executable inside the ZIP must be
+byte-identical to the reviewed `dist\CodeWindowTabs.exe`. The release manifest is
+hashed after packaging and, if signing is approved, after signature
+verification. It is not included in the ZIP or hashed as an attached
+binary/archive.
+
+## Build and review gate
+
+- [ ] Work from the explicitly approved commit and tag. Do not retag or rewrite
+      history without separate approval.
+- [ ] Run `build.cmd`.
+- [ ] Run `test.cmd`.
+- [ ] Require a clean warning result and successful disposable native-window
+      tests.
+- [ ] Run `git diff --check` and review the entire release diff.
+- [ ] Confirm `src\Program.cs`, `src\app.manifest`, release notes, the tag, and
+      package filenames all report `v0.2.10`.
+- [ ] Build twice from clean source with the release tooling and require the
+      independently verified outputs to match. Record reproducibility only if
+      this gate succeeds; do not claim it from an unverified assumption.
+- [ ] Confirm `dist\SHA256SUMS.txt` verifies the exact reviewed
+      `dist\CodeWindowTabs.exe`.
+- [ ] Confirm the release ZIP allowlist exactly; reject extra binaries, paths,
+      IDE state, logs, signing material, secrets, or machine-specific files.
+- [ ] Complete or explicitly accept residual-risk live Windows checks from
+      [README.md](../../README.md): Stable/Insiders, focus and menu cancellation,
+      reorder/drag/overflow, launcher paths, mixed DPI, multiple monitors, Snap,
+      shutdown/logoff, and unresponsive windows.
+
+For any completed package at the final contract path, review:
+
+```powershell
+Get-ChildItem .\artifacts\release -File
+Get-FileHash .\artifacts\release\CodeWindowTabs.exe -Algorithm SHA256
+Get-FileHash .\artifacts\release\CodeWindowTabs-v0.2.10-windows.zip -Algorithm SHA256
+Get-Content .\artifacts\release\SHA256SUMS.txt
+(Get-Item .\artifacts\release\CodeWindowTabs.exe).VersionInfo | `
+  Select-Object FileVersion, ProductVersion
+Get-AuthenticodeSignature .\artifacts\release\CodeWindowTabs.exe
+```
+
+Inspect the ZIP without publishing it:
+
+```powershell
+Expand-Archive -LiteralPath `
+  .\artifacts\release\CodeWindowTabs-v0.2.10-windows.zip `
+  -DestinationPath .\artifacts\release\inspect
+Get-ChildItem .\artifacts\release\inspect -Recurse -File |
+  Select-Object FullName, Length
+```
+
+The current candidate executable is **unsigned**. That is a candidate policy
+presently under verification, not an owner approval to publish unsigned
+binaries. While validating the unsigned candidate, `Get-AuthenticodeSignature`
+must report `NotSigned`. A checksum mismatch, extra ZIP member, unexpected
+signature state, stale version, or filename mismatch blocks publication.
+
+## Signing decision
+
+The signed-versus-unsigned publication choice is unresolved. Do not treat a
+successful `verify-release.cmd unsigned` run as approval. Do not assume that a
+signing certificate is available or approved. Public copy must describe the
+actual candidate state without implying that a checksum authenticates a
+publisher.
+
+If signing is later approved:
+
+1. Use an approved protected certificate store or managed signing service,
+   with hardware-backed or managed credentials when available.
+2. Prefer managed identity, workload identity, federated authentication, or an
+   interactive protected-store certificate. Never put a certificate, private
+   key, client secret, token, or credential-bearing metadata in the repository.
+3. For Microsoft Artifact Signing, the service account, region endpoint,
+   validated identity, certificate profile, RBAC, and client/Dlib belong in the
+   approved external environment. Keep real metadata outside the repository.
+4. Sign with SHA-256 and an RFC 3161 timestamp. Verify the resulting
+   Authenticode policy with:
+
+   ```cmd
+   signtool verify /pa /v "artifacts\release\CodeWindowTabs.exe"
+   ```
+
+5. Package only after signing succeeds, because Authenticode changes the
+   executable bytes.
+6. Regenerate `SHA256SUMS.txt` for the final executable and ZIP only after
+   signature verification.
+7. Have an independent verifier repeat signature, hash, version, ZIP, and
+   clean-download checks.
+
+Do not promise reproducibility, publisher trust, or signature longevity beyond
+what the signing service and independent verification actually establish.
+Microsoft's current references are the
+[Artifact Signing quickstart](https://learn.microsoft.com/en-us/azure/artifact-signing/quickstart),
+[signing integrations guide](https://learn.microsoft.com/en-us/azure/artifact-signing/how-to-signing-integrations),
+and [SignTool documentation](https://learn.microsoft.com/en-us/windows/win32/seccrypto/using-signtool-to-sign-a-file).
+
+## Outstanding approval and manual gates
+
+- [ ] Record the owner decision for signed versus unsigned publication.
+- [ ] Record the owner decision to preserve or rewrite existing public history
+      and binary blobs.
+- [ ] Establish, test, and approve the external private security-reporting
+      route.
+- [ ] Obtain an approved, privacy-reviewed real product capture; concept SVGs
+      do not satisfy the real-capture gate.
+- [ ] Complete the live Windows 11 Stable/Insiders matrix, including focus,
+      menus, drag/reorder, launchers, displays/Snap, shutdown/logoff, and
+      unresponsive-window recovery, or record an explicit residual-risk
+      acceptance.
+- [ ] After approved publication, re-download and independently verify every
+      public asset, inspect the ZIP, and launch the downloaded executable.
+
+## Local-only GitHub metadata copy
+
+Prepare this copy for review; do not apply it to GitHub in this task.
+
+- **Description:** `Portable Windows 11 tabs for separate Visual Studio Code project windows, with no install, elevation, telemetry, or network access`
+- **Topics:** `windows`, `windows-11`, `vscode`, `visual-studio-code`, `winforms`, `dotnet-framework`, `productivity`
+- **Homepage:** leave blank until an intentional destination exists
+- **Social preview candidate:** `docs\assets\social-preview.svg` (original
+  reviewable source). GitHub social previews require an accepted raster format;
+  export only an approved rendering and inspect it before upload.
+- **Repository image:** no change until privacy and brand review approve the
+  candidate.
+
+## Draft release
+
+- [ ] Confirm that the `v0.2.10` tag exists at the reviewed commit.
+- [ ] Confirm there is no unexpected existing GitHub Release or asset with that
+      tag.
+- [ ] Create a **draft only** from the tag after the user approves publication
+      preparation.
+- [ ] Use the body in
+      `docs\release-notes\v0.2.10.md`, updating only facts verified at that time.
+- [ ] Attach `CodeWindowTabs.exe`,
+      `CodeWindowTabs-v0.2.10-windows.zip`, and `SHA256SUMS.txt`.
+- [ ] Confirm the draft lists the actual signed/unsigned state.
+- [ ] Confirm README direct asset links and every filename exactly match the
+      draft.
+- [ ] Have an independent reviewer download every attachment, run the documented
+      checksum command, inspect the ZIP, and launch in a disposable Windows
+      desktop.
+- [ ] Leave the release as a draft until a separate explicit approval to
+      publish.
+
+## After approved publication
+
+- [ ] Re-check the live direct download links.
+- [ ] Re-download, hash, inspect, and launch the published assets in a clean
+      location.
+- [ ] Re-check the rendered repository description, topic list, homepage, and
+      social image if and only if those external changes were separately
+      approved.
+- [ ] Record any difference between draft and published assets before declaring
+      the release complete.
+- [ ] Do not silently replace or overwrite an asset after publication without
+      reviewing the trust and checksum consequences.

@@ -1,9 +1,16 @@
 # Code Window Tabs User Guide
 
-Code Window Tabs gives your open Visual Studio Code project windows one shared
-tab strip. Each tab represents a live VS Code window, so selecting a tab brings
-that project's editors, Explorer, terminal, and chat into view without merging or
-changing the project itself.
+Code Window Tabs gives open Visual Studio Code project windows one shared tab
+strip. Each tab represents a live VS Code window, so selecting it brings that
+project's editor, Explorer, terminal, and chat into view without merging or
+changing the project.
+
+This guide documents the current source. The download section below targets the
+frozen `v0.2.10` package, which predates the tray and optional Windows startup
+controls documented here. Build the current source to exercise those unreleased
+changes. If a versioned release and its download links are unavailable, do not
+substitute unverified third-party files; build from reviewed source as described
+in [README.md](../README.md).
 
 ## Before you start
 
@@ -12,41 +19,54 @@ changing the project itself.
   Insiders windows.
 - You can start Code Window Tabs before or after opening VS Code.
 
-New eligible windows normally appear in the strip within about one second.
+Eligible windows normally appear in the strip within about one second.
 
-## Verify and start
+## Download, verify, and start
 
-The reviewed prebuilt executable is in `dist\CodeWindowTabs.exe`. Before you
-launch it, run this from the repository or download root:
+From the versioned release page, download
+[CodeWindowTabs-v0.2.10-windows.zip](https://github.com/barichter/VSCTabs/releases/download/v0.2.10/CodeWindowTabs-v0.2.10-windows.zip)
+and
+[SHA256SUMS.txt](https://github.com/barichter/VSCTabs/releases/download/v0.2.10/SHA256SUMS.txt)
+from the same release. Place them in one folder, then verify the ZIP in
+PowerShell:
 
-```cmd
-powershell -NoProfile -Command "$expected=([IO.File]::ReadAllText('dist\SHA256SUMS.txt').Trim() -split '\s+')[0]; $sha=[Security.Cryptography.SHA256]::Create(); $stream=[IO.File]::OpenRead('dist\CodeWindowTabs.exe'); try { $actual=[BitConverter]::ToString($sha.ComputeHash($stream)).Replace('-','') } finally { $stream.Dispose(); $sha.Dispose() }; Write-Host ('Expected: {0}' -f $expected); Write-Host ('Actual:   {0}' -f $actual); if ($expected -ne $actual) { Write-Error 'SHA-256 mismatch; do not run this executable.'; exit 1 }"
+```powershell
+$asset = 'CodeWindowTabs-v0.2.10-windows.zip'
+$entry = Get-Content .\SHA256SUMS.txt |
+  Where-Object { $_ -match ('\s+' + [regex]::Escape($asset) + '$') } |
+  Select-Object -First 1
+if (-not $entry) { throw "No checksum entry for $asset." }
+$expected = ($entry -split '\s+', 2)[0]
+$actual = (Get-FileHash -Algorithm SHA256 -LiteralPath $asset).Hash
+if ($expected -ne $actual) { throw 'SHA-256 mismatch. Do not extract or run this ZIP.' }
+"SHA-256 verified: $actual"
 ```
 
-Stop if the command reports an error or the displayed hashes differ. Obtain a
-fresh copy of both files from a trusted source. If they match, then launch the
-utility:
+Stop if the command reports an error or the hash does not match. Obtain a fresh
+copy of both files from the trusted release page. If verification succeeds:
 
-```cmd
-dist\CodeWindowTabs.exe
+```powershell
+Expand-Archive -LiteralPath .\CodeWindowTabs-v0.2.10-windows.zip `
+  -DestinationPath .\CodeWindowTabs-v0.2.10
+& .\CodeWindowTabs-v0.2.10\CodeWindowTabs.exe
 ```
 
-The checksum detects changed bytes; it does not prove publisher identity. The
-distribution executable is currently unsigned, so only accept it when the source
-of both the executable and checksum is trusted. You can instead build
-`artifacts\CodeWindowTabs.exe` from reviewed source with `build.cmd`.
+The release executable is currently unsigned. Windows may therefore warn that
+the publisher is unknown. A matching checksum proves byte identity with the
+release manifest, not publisher identity. Build the source if the origin of the
+downloaded files is not acceptable.
 
 ## Common controls
 
 | Task | How to do it |
 | --- | --- |
 | Select a project | Click its tab. |
-| Reorder projects | Drag a visible tab until the blue insertion line appears. A short click still selects the tab. |
+| Reorder projects | Drag a visible tab until the blue insertion line appears. A short click still selects it. |
 | Move the group | Drag the dotted grip, or drag blank space on the strip. |
 | Resize the group | Resize the visible VS Code window. Other managed projects use that size when selected. |
 | Maximize or restore | Double-click the dotted grip, or use the three-dot group menu. |
 | Minimize a group | Minimize the visible VS Code window. Restore it from the Windows taskbar to bring the strip back. |
-| Open another project | Click the **+** button after the project tabs, then choose a VS Code edition and select **New Window** or **Open Folder...**. |
+| Open another project | Click **+**, choose a VS Code edition, then select **New Window** or **Open Folder...**. |
 | Release one project | Right-click its tab and choose **Release this window**. The window becomes independent. |
 | Bring released projects back | Open the three-dot menu and choose **Include released windows again**. |
 | Hide the strip | Right-click the tray icon and choose **Hide tab strip**. Managed windows remain grouped. |
@@ -55,8 +75,8 @@ of both the executable and checksum is trusted. You can instead build
 | Exit the utility | Open the three-dot menu or tray menu and choose **Exit and release all windows**. |
 | Open Help | Choose Help from the tray menu or **Help - user guide and troubleshooting** from the three-dot menu. The resizable built-in popup does not block tab switching. |
 
-The three-dot button contains actions for the whole group. Right-clicking a tab
-contains actions for that one project.
+The three-dot button contains group actions. Right-clicking a tab contains actions
+for that project.
 
 Help opens with **Close** focused. Press **Tab** to move between the guide and
 **Close**. You can scroll, select, and copy guide text with the usual Windows
@@ -91,18 +111,20 @@ successfully changed.
 
 ## Opening Visual Studio Code
 
-Click the **+** button to show the available editions. Each detected edition
-offers:
+Click **+** to show detected editions. Stable Visual Studio Code and Visual
+Studio Code Insiders are detected automatically in common installation
+locations. Each edition offers:
 
 - **New Window** - starts another window for that edition.
-- **Open Folder...** - asks for a folder and opens it in a new window.
+- **Open Folder...** - selects a folder and opens it in a new window.
 
-Stable Visual Studio Code and Visual Studio Code Insiders are detected
-automatically in common installation locations. Use **Choose custom VS Code
-executable...** for a portable or nonstandard installation.
+Choose **Choose custom VS Code executable...** for a portable or nonstandard
+installation. Only an existing, accessible Windows `.exe` is accepted. Selected
+custom executable paths are stored in the current user's
+`HKCU\Software\CodeWindowTabs` registry key.
 
-The executable is handed to Windows for launching. If that edition is already
-running, VS Code may reuse its existing process.
+The executable is handed directly to Windows for launching. If that VS Code
+edition is already running, VS Code may reuse its existing process.
 
 ## What grouping does
 
@@ -115,77 +137,99 @@ running, VS Code may reuse its existing process.
   included again.
 
 The utility runs with your current Windows privileges. It does not request
-administrator access, install hooks, inject into VS Code, change VS Code
-settings, or use telemetry.
+administrator access, inject into VS Code, change VS Code settings, collect
+telemetry, or use the network.
+
+## Privacy and stored data
+
+Code Window Tabs reads current-user process and top-level window state in memory
+to identify eligible VS Code windows. It does not transmit window or project
+data. If you choose a custom VS Code executable, only that executable's path is
+saved in the current-user registry key described above. Project files and
+folder contents are not stored by Code Window Tabs. If you opt into Windows
+startup, the current user's Run value stores only the quoted Code Window Tabs
+executable command line described above; nothing is written for startup by
+default.
 
 ## Closing and recovery
 
 Close a project with its normal VS Code close button. VS Code continues to handle
-its own save prompts.
+its save prompts.
 
 If Code Window Tabs exits unexpectedly, your VS Code processes remain
 independent. Restore each project from the Windows taskbar and start the utility
 again to create a new group.
 
-When the utility exits normally, it attempts to restore every surviving project
-to its original position and window state. If Windows cannot confirm restoration,
-the utility reports which windows need attention. Use the affected window's
-taskbar menu, or press Alt+Space and choose **Move** or **Restore**.
+On a normal exit, the utility attempts to restore each surviving project to its
+original position and window state. If Windows cannot confirm restoration, use
+the affected window's taskbar menu, or press Alt+Space and choose **Move** or
+**Restore**.
 
 ## Troubleshooting
 
 ### No tabs appear
 
-1. Open projects in separate VS Code top-level windows.
+1. Open project folders in separate VS Code top-level windows.
 2. Wait a few seconds for discovery.
-3. Confirm that VS Code and Code Window Tabs are running as the same Windows user
-   on the current visible desktop.
-4. Try restoring any minimized VS Code project once from the taskbar.
+3. Confirm that VS Code and Code Window Tabs run as the same Windows user on
+   the current visible desktop.
+4. Restore any minimized VS Code project once from the taskbar.
 5. Restart Code Window Tabs and let it discover a fresh group.
 
 ### A VS Code window behaves independently
 
 The window may have been released. Choose **Include released windows again** from
-the three-dot menu. Only standard VS Code and VS Code Insiders top-level windows
-in supported locations are guaranteed to be discovered.
+the three-dot menu. Only standard VS Code and Visual Studio Code Insiders
+top-level windows in supported locations are guaranteed to be discovered.
 
-### The window or tab strip does not move correctly
+### The strip or window does not move correctly
 
 - Activate the affected VS Code window once.
-- Move it slightly, then try the group action again.
-- Check unusual display scaling, remote-desktop restrictions, or a window owned
-  by a different Windows session.
-- If needed, release the affected tab and manage that window independently.
+- Move it slightly, then retry.
+- Check unusual display scaling, monitor arrangements, remote-desktop
+  restrictions, or a window owned by another Windows session.
+- Release the tab if that window needs to be managed independently.
 
 ### A launch action fails
 
 - Confirm the selected executable still exists and can be opened.
-- For a moved portable or custom build, choose **Choose custom VS Code
+- For a moved custom or portable build, choose **Choose custom VS Code
   executable...** again.
 - Use a detected Stable or Insiders entry to confirm VS Code itself can launch.
 
 ### Help does not open
 
-Help is built into Code Window Tabs and does not require a browser or network
-connection. If the popup appears behind another window, bring Code Window Tabs or
-VS Code forward and try again. If it still does not appear, exit the utility from
-the tray and relaunch it.
+Help is built into Code Window Tabs and does not need a browser or network
+connection. If the popup is behind another window, bring Code Window Tabs or
+VS Code forward and retry. If it still does not appear, exit from the tray and
+relaunch.
 
 ### Windows warns about an unknown publisher
 
-Code Window Tabs is currently distributed as an unsigned executable. First
-verify `dist\CodeWindowTabs.exe` against `dist\SHA256SUMS.txt` as described in
-[Verify and start](#verify-and-start); do not launch it on a mismatch. A checksum
-does not establish publisher identity. Build from reviewed source if you cannot
-obtain both files from a source you trust.
+The `v0.2.10` executable is unsigned. Verify the ZIP against
+`SHA256SUMS.txt` as described above, and use only files from a source you trust.
+A checksum does not establish publisher identity. You may instead build from
+reviewed source.
 
 ## Limits
 
-- Designed for an interactive Windows 11 desktop.
+- Designed for Windows 11 and an interactive desktop session.
 - Manages Visual Studio Code and Visual Studio Code Insiders windows for the
   current user.
-- Does not group other applications or windows owned by other users/sessions.
-- Windows focus, Snap, z-order, DPI scaling, and placement remain subject to
-  Windows and VS Code behavior.
-- Help is contained in the executable and does not open the network or send
-  project and window data.
+- Does not group other applications or windows owned by other users or
+  sessions.
+- Windows focus, Snap, z-order, DPI scaling, multi-monitor placement, and
+  taskbar behavior remain subject to Windows and VS Code.
+- Built-in Help does not open the network or send project and window data.
+- Automated tests do not establish every live VS Code integration scenario.
+
+## Getting more help
+
+See the
+[support scope](https://github.com/barichter/VSCTabs/blob/main/SUPPORT.md) for
+the safe details to include in a public bug report. For a suspected
+vulnerability, do **not** use a public issue or send sensitive details to any
+project channel. Private vulnerability reporting has not yet been enabled and
+verified; follow the
+[security policy and reporting status](https://github.com/barichter/VSCTabs/blob/main/SECURITY.md)
+for the publication gate.

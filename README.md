@@ -1,438 +1,172 @@
 # Code Window Tabs
 
-Code Window Tabs is a portable Windows 11 utility that gives live Visual Studio
-Code project windows a shared tab strip. Each tab represents a standard Visual
-Studio Code or Visual Studio Code Insiders window; selecting a tab restores that
-project's editors, Explorer, terminals, and agent chat while the other managed
-projects remain open and minimized.
+> **Visual asset gate:** no real, live-validated software capture is included yet.
+> The linked artwork is an original concept illustration, not a screenshot, and
+> does not satisfy the representative-capture publication requirement.
 
-**Current source version: 0.2.10.** This branch prepares the future `v0.2.10`
-release; that tag is created only after the distribution pull request is merged.
-This is an interaction-focused pre-1.0 release with end-user Help. The version
-communicates that the app is usable but not yet mature.
+![Original concept illustration with synthetic project tabs; not a software screenshot](https://raw.githubusercontent.com/barichter/VSCTabs/main/docs/assets/product-overview.svg)
 
-For normal use, see the [end-user guide](docs/user-guide.md).
+Code Window Tabs is a portable Windows 11 utility that gives separate Visual
+Studio Code project windows one shared tab strip. Click a tab to bring one
+project's editor, Explorer, terminal, and chat window to the foreground while
+the other managed windows remain open and minimized.
 
-The application is a dependency-free .NET Framework 4.x WinForms utility that
-uses Win32 and DWM APIs. There is no installer, package restore, elevation,
-telemetry, or network access. Choosing **Help** opens a built-in end-user guide
-without launching a browser.
+There is no installer, package restore, elevation, telemetry, or network access.
+The application is dependency-free, uses the Windows-provided .NET Framework
+4.x runtime, and never runs inside or modifies Visual Studio Code.
 
-## Requirements
+The download instructions below target the frozen `v0.2.10` package. The current
+source may contain unreleased behavior, including tray and optional Windows
+startup controls, that is not in that binary. Download release assets only from
+the repository's versioned release page; if that page or its files are not
+available, do not substitute similarly named third-party files. Build the
+current source to exercise unreleased changes.
 
-- Windows 11 in an interactive desktop session.
-- .NET Framework 4.x, including its system C# compiler (`csc.exe`), to build
-  from source.
-- Visual Studio Code or Visual Studio Code Insiders.
-- Optional custom or portable VS Code executables can be selected in the app.
+## Download, verify, and run
 
-This utility manages standard top-level editor windows for the current visible
-desktop and current user. It does not manage other users or Windows sessions.
+Download both files from the same versioned release into one folder:
 
-## Quick start
+- [CodeWindowTabs-v0.2.10-windows.zip](https://github.com/barichter/VSCTabs/releases/download/v0.2.10/CodeWindowTabs-v0.2.10-windows.zip)
+- [SHA256SUMS.txt](https://github.com/barichter/VSCTabs/releases/download/v0.2.10/SHA256SUMS.txt)
 
-From a repository checkout or trusted download, compute the executable's SHA-256
-and compare it with the first field in `dist\SHA256SUMS.txt` before running it:
-
-```cmd
-powershell -NoProfile -Command "$expected=([IO.File]::ReadAllText('dist\SHA256SUMS.txt').Trim() -split '\s+')[0]; $sha=[Security.Cryptography.SHA256]::Create(); $stream=[IO.File]::OpenRead('dist\CodeWindowTabs.exe'); try { $actual=[BitConverter]::ToString($sha.ComputeHash($stream)).Replace('-','') } finally { $stream.Dispose(); $sha.Dispose() }; Write-Host ('Expected: {0}' -f $expected); Write-Host ('Actual:   {0}' -f $actual); if ($expected -ne $actual) { Write-Error 'SHA-256 mismatch; do not run this executable.'; exit 1 }"
-```
-
-Do not launch the executable unless the command completes without an error and
-the displayed hashes are identical. Only after a match:
-
-```cmd
-dist\CodeWindowTabs.exe
-```
-
-The checksum establishes byte identity only; obtain `dist\SHA256SUMS.txt` from the
-same trusted source as the executable. To build from reviewed source instead, run
-`build.cmd`. It writes `artifacts\CodeWindowTabs.exe`, which is not covered by the
-`dist\SHA256SUMS.txt` entry.
-
-Then open two project folders in separate VS Code windows. The utility discovers
-eligible windows automatically, normally within about one second. It is safe to
-start the utility either before or after opening the projects.
-
-The build has no package downloads. The committed executable is unsigned, so
-Windows may warn that its publisher is unknown. A matching checksum does not
-create publisher identity.
-
-Run the regression harness with:
-
-```cmd
-test.cmd
-```
-
-The harness is package-free, uses disposable WinForms/Win32 windows plus injected
-interaction/launcher boundaries, and deletes its temporary test executables after
-the run.
-
-## Controls
-
-| Action | How |
-| --- | --- |
-| Select or reorder a project | Click a tab to select it. Drag a visible tab until the insertion line appears to reorder it; a short click without roughly 4 pixels of movement still selects normally. Keyboard input goes to that VS Code window. |
-| Move the group | Drag the dotted grip at the left of the tabs, drag blank space on the strip, or drag the VS Code title bar. A short click without roughly 4 pixels of movement does not start a drag. |
-| Resize | Resize the visible editor. Other projects use that size when selected. |
-| Maximize or restore | Double-click the grip, or use the menu at the right of the strip. |
-| Open help | Use the three-dot group menu and choose **Help - user guide and troubleshooting**. It opens a non-blocking built-in Help popup, so you can keep switching tabs while it is open. |
-| Minimize or bring back | Minimize the visible editor. Restore a project from the Windows taskbar to bring the strip back. |
-| Open another project | Click the **+** button after the project tabs, then choose a detected edition and select **New Window** or **Open Folder...**. The same menu can configure a custom or portable executable. |
-| Keep a project separate | Right-click its tab and choose **Release this window**. The tab is not selected merely by opening the menu. The group menu retains **Release selected window** as a fallback. Use **Include released windows again** to return a released project. |
-| Close a project | Use the VS Code window's close button. VS Code continues to handle its normal save prompts. |
-| Exit the utility | Choose **Exit and release all windows** from the strip menu or notification-area icon. |
-
-## Behavior and safety
-
-### Foreground and focus
-
-Code Window Tabs follows a managed, live, non-minimized VS Code window that
-Windows reports as foreground. Activation from the taskbar, Alt+Tab, or a direct
-click selects that project and minimizes the previously active managed project.
-
-Unrelated foreground windows do not change the selection. The tab strip and
-released windows are ignored. A released window remains excluded from discovery
-and group minimization until **Include released windows again** is selected.
-Releasing an inactive tab leaves the active project unchanged; releasing the
-active project selects a remaining managed project.
-
-After a tab-bar action, keyboard focus returns to the active project only when
-the strip or one of its own menus still owns the foreground. This covers completed
-tab reorders, release menus, and picker cancellation or failure. A successful
-launch is handed off without a later focus override, and activating another
-application before the deferred focus check prevents the strip from stealing it
-back.
-
-Group dragging starts only from the dotted grip or blank strip background.
-Tab surfaces, the overflow control, and strip menus are excluded so a tab click
-or context-menu interaction cannot accidentally move the group.
-
-Tab reordering is limited to the managed strip order. It moves the tab around an
-insertion line, preserves the same active project and window state, and does not
-detach a window or create another group. Leaving the strip or losing capture
-cancels the gesture without changing the order.
-
-The launch menu opened by the **+** button reports detected Visual Studio Code
-and Visual Studio Code Insiders installations in that order, followed by
-configured custom or portable executables. Standard per-user installations are
-discovered under
-`%LOCALAPPDATA%\Programs`, with the legacy current-user and Program Files roots
-retained as fallbacks. Every edition provides **New Window** and **Open Folder...**.
-Launching invokes the executable directly with an explicit `--new-window`
-argument; Code Window Tabs does not use a shell command or assume that a successful
-start identifies a new window. Normal window discovery owns later enrollment.
-
-Custom executable paths are stored only in the current user's
-`HKCU\Software\CodeWindowTabs` registry key. Only existing `.exe` paths are
-accepted, duplicate paths are ignored, and paths that no longer exist are
-removed from that list when the launch menu is refreshed. No secrets or folder
-contents are stored.
-
-If Windows rejects a requested placement, the candidate does not become active.
-The previous project retains its valid geometry and active state, and the utility
-attempts to restore the candidate's prior state.
-
-### Grouping and restoration
-
-The strip follows the selected top-level VS Code window. Other managed project
-windows stay open and minimized. Eligible separate editor or Agents windows may
-be included if Windows exposes them as standard VS Code top-level windows.
-Window titles supply tab labels; hover over a tab for the full title.
-
-Each launch starts a new group and captures each enrolled window's original state.
-Release restores only the selected project and lets it move or resize
-independently. Release-all restores every surviving managed window; windows that
-were closed do not require restoration. On a normal user-initiated exit, any
-restoration Windows cannot confirm is reported with concise recovery guidance.
-Shutdown and logoff restoration is attempted without displaying a modal dialog.
-
-### Runtime failures
-
-Placement, minimize, restore, focus, discovery, and original-state failures appear
-as notification-area warnings. Repeated polling deduplicates an unchanged
-operation and recovery state so it does not produce the same notification
-continuously.
-
-### Process and privilege boundary
-
-The executable runs with the current user's privileges and requests `asInvoker`
-through its manifest. It does not request administrator access, install hooks,
-inject into VS Code, modify VS Code settings, or make network requests. Help is
-contained in the executable. VS Code processes remain independent if Code Window
-Tabs exits or is interrupted.
-
-## Project layout
+The ZIP contains:
 
 ```text
-src/
-  Program.cs       Single-instance startup and WinForms entry point
-  Native.cs        Win32 and DWM interop
-  ProjectGroup.cs  Enrollment, selection, geometry, recovery, and release state
-  DragGesture.cs   Threshold and cancellation state for drag interactions
-  VsCodeLauncher.cs  Edition discovery, custom path storage, arguments, and direct launch
-  HelpDialog.cs    Built-in end-user controls and troubleshooting popup
-  TabStrip.cs      Tab strip UI, controls, polling, and notifications
-  app.manifest     Privilege and DPI declarations
-tests/
-  ProjectGroupTests.cs
-  InteractionTests.cs
-docs/
-  user-guide.md    End-user controls, recovery, troubleshooting, and privacy
-dist/
-  CodeWindowTabs.exe
-  SHA256SUMS.txt
+CodeWindowTabs.exe
+LICENSE
+README.md
+docs/user-guide.md
+```
+
+In PowerShell, verify the ZIP against the matching manifest entry:
+
+```powershell
+$asset = 'CodeWindowTabs-v0.2.10-windows.zip'
+$entry = Get-Content .\SHA256SUMS.txt |
+  Where-Object { $_ -match ('\s+' + [regex]::Escape($asset) + '$') } |
+  Select-Object -First 1
+if (-not $entry) { throw "No checksum entry for $asset." }
+$expected = ($entry -split '\s+', 2)[0]
+$actual = (Get-FileHash -Algorithm SHA256 -LiteralPath $asset).Hash
+if ($expected -ne $actual) { throw 'SHA-256 mismatch. Do not extract or run this ZIP.' }
+"SHA-256 verified: $actual"
+```
+
+If the command completes and the hashes match, extract and launch:
+
+```powershell
+Expand-Archive -LiteralPath .\CodeWindowTabs-v0.2.10-windows.zip `
+  -DestinationPath .\CodeWindowTabs-v0.2.10
+& .\CodeWindowTabs-v0.2.10\CodeWindowTabs.exe
+```
+
+The `v0.2.10` executable is **unsigned**, so Windows may report an unknown
+publisher. A checksum confirms that downloaded bytes match the attached
+manifest; it does **not** prove publisher identity. Obtain both files from the
+same trusted [v0.2.10 release page](https://github.com/barichter/VSCTabs/releases/tag/v0.2.10),
+stop on a mismatch, and do not download a similarly named ZIP from a third party.
+If you cannot trust the download source, build from reviewed source instead.
+
+See the [user guide](docs/user-guide.md) for controls and recovery steps.
+
+## Build from source
+
+Use a Windows 11 desktop with Git and the .NET Framework 4.x C# compiler
+(`csc.exe`) installed. Then run:
+
+```cmd
+git clone https://github.com/barichter/VSCTabs.git
+cd VSCTabs
 build.cmd
 test.cmd
 ```
 
-Build and test output belongs in ignored `artifacts\`. The reviewed
-`dist\CodeWindowTabs.exe` is the only tracked executable exception in the
-repository; its checksum is recorded in `dist\SHA256SUMS.txt`.
+`build.cmd` writes `artifacts\CodeWindowTabs.exe`; no NuGet restore or package
+download is used. `test.cmd` exercises disposable native windows and interaction
+helpers. It must run in an interactive Windows desktop session and is not a
+substitute for live Visual Studio Code validation.
 
-## Verification status
+Launch the source build with:
 
-The repository's dependency-free build and disposable native-window test matrix
-were run successfully on a Windows desktop after the root-layout refactor:
+```cmd
+artifacts\CodeWindowTabs.exe
+```
 
-- `build.cmd` completed with `csc.exe` at warning level 4 with no reported
-  warnings.
-- `test.cmd` passed the drag-threshold/cancellation/exclusion, inactive/active
-  tab release, release exclusion and warning, launcher edition detection/dedup,
-  custom-path persistence, argument quoting, launch failure, tab reorder first/
-  last/middle order and cancellation, group discovery,
-  foreground following, switching,
-  inactive minimization, release/reinclude, geometry, maximize/restore, drag,
-  failed-placement rollback, warning deduplication, and release-all cases.
-- `git diff --check` is part of the repository-maintenance validation.
+That executable reflects the current checkout, not necessarily the frozen
+`v0.2.10` release. Its tray menu can keep the tab strip hidden, and the
+**Start with Windows (in tray)** setting is an opt-in current-user startup entry.
 
-The test harness does not prove live Visual Studio Code integration. The
-maintainer has not claimed verification of editor, terminal, Copilot chat, Agents,
-auxiliary-window, or VS Code save-prompt behavior from this harness.
+## Basic use
 
-Manual validation is still required before a public release for:
+1. Open project folders in separate Visual Studio Code or Visual Studio Code
+   Insiders windows.
+2. Start `CodeWindowTabs.exe` before or after opening those windows.
+3. Select a tab to switch projects, drag a visible tab to reorder it, and use the
+   dotted grip or blank strip to move the group.
+4. Right-click a tab to release one project. Use the three-dot menu for group
+   actions, built-in Help, and **Exit and release all windows**.
 
-- blank-strip group dragging while preserving clicks, menus, and overflow;
-- group-menu and overflow-dropdown cancellation and actions, including **Include
-  released windows again** and selecting an overflowed tab; after each close,
-  verify keyboard focus returns to the active editor only if the strip still owns
-  the foreground, including when another application is activated before or
-  during dismissal;
-- right-click release for active, inactive, and overflowed tabs without changing
-  editor focus merely by opening the menu; cancel the menu, release active and
-  inactive tabs, and switch to another application before dismissal to verify
-  focus is restored only when the strip still owns the foreground;
-- Stable, Insiders, and custom/portable **New Window** and **Open Folder**
-  actions, including paths with spaces, existing-instance handoff, and missing,
-  moved, or denied executables; verify picker cancellation, launch failure, and
-  custom-picker completion return to the active project without overriding a
-  successful launch handoff or stealing focus after an application switch;
-- tab reordering for normal clicks, active and inactive tabs, cancellation, and
-  visible overflow boundaries; after reorder completion, verify keyboard focus
-  returns to the active project unless another application gained foreground;
-- live stable VS Code and VS Code Insiders projects;
-- mixed-DPI and multi-monitor movement;
-- Snap and complex z-order combinations;
-- real Windows shutdown or logoff;
-- unresponsive live VS Code processes; and
-- unusual or remote desktop sessions.
+## Privacy, privileges, and trust boundary
 
-The Windows GitHub Actions workflow runs the same build and test commands. It is
-supplemental automation, not a substitute for that live desktop validation.
+- The utility runs as the current Windows user and requests no elevation.
+- It makes no network requests and collects no telemetry.
+- It reads Windows process and top-level window state in memory so it can find
+  and group eligible VS Code windows. It does not transmit project names,
+  window contents, or file contents.
+- It does not inject into VS Code, modify VS Code settings, or alter project
+  files.
+- Custom VS Code executable selections are stored only under the current user's
+  `HKCU\Software\CodeWindowTabs` registry key.
+- Current source builds can optionally store the quoted Code Window Tabs
+  executable plus `--tray` in the current user's Windows Run key. The setting is
+  off by default and is not present in the frozen `v0.2.10` release.
+- VS Code processes remain independent if Code Window Tabs exits. A normal exit
+  attempts to restore each managed window's original position and state.
 
-## Limitations
+These boundaries apply to the reviewed `v0.2.10` source and build. The
+unsigned-binary warning above remains a separate trust decision.
 
-- Designed for an interactive Windows 11 desktop.
-- Targets current-user Visual Studio Code and Visual Studio Code Insiders
-  processes with supported standard top-level windows.
-- Custom launch executables are limited to accessible Windows `.exe` files;
-  applications with incompatible top-level window behavior may not be enrolled.
-- Drag reorder starts on tabs in the main strip; advanced reorder within an
-  overflow dropdown is not supported.
-- Does not elevate, group non-VS Code applications, or manage other sessions.
-- Display and window configurations outside the tested scope can still exhibit
-  Win32 placement restrictions or focus timing differences.
-- Windows taskbar restoration, focus, and z-order behavior ultimately depend on
-  Windows and VS Code.
+## Requirements and limits
 
-## Troubleshooting and recovery
+Code Window Tabs is a pre-1.0, best-effort Windows utility.
 
-1. If a project disappears, restore it from the Windows taskbar or use Alt+Tab.
-2. If a project should remain independent, select it and choose **Release
-   selected window**, or right-click that project's tab and choose **Release this
-   window**.
-3. If a released project should return, choose **Include released windows again**.
-4. After an exit or restoration warning, use the affected window's taskbar menu,
-   or press Alt+Space and choose **Move** or **Restore**.
-5. If the utility is interrupted, VS Code processes remain independent. Restore
-   each project from the taskbar and restart the utility to begin a fresh group.
-6. If Windows blocks a focus or placement operation, activate or move the window
-   once and retry the action. The next successful operation clears the current
-   warning state.
-7. If a custom launch fails, confirm that its executable still exists and can run.
-   Choose the custom executable again after it is moved, or use a detected Stable
-   or Insiders entry.
+- Designed for an interactive Windows 11 desktop with Visual Studio Code or
+  Visual Studio Code Insiders.
+- Manages eligible current-user, top-level VS Code windows on the visible
+  desktop; it does not manage other users, remote sessions, or other
+  applications.
+- Focus, Snap, z-order, DPI scaling, multi-monitor placement, and taskbar
+  restoration ultimately depend on Windows and VS Code.
+- Reordering is supported for visible tabs; tabs in the overflow dropdown are
+  not draggable.
+- Custom launch executables must be accessible Windows `.exe` files. Incompatible
+  top-level window implementations may not be discovered.
 
-## Future enhancements
+Live mixed-DPI, multi-monitor, Snap, shutdown/logoff, unresponsive-window, and
+other desktop scenarios may remain configuration-dependent. The automated
+tests do not prove every live integration case.
 
-These are backlog ideas, not current behavior:
+## Help, support, and security
 
-- Add a **Settings** section to the three-dot group menu for persistent preferences.
-- Add an optional blank-strip right-click launcher, controlled by a setting in that
-  future Settings section.
+- [User guide and troubleshooting](docs/user-guide.md)
+- [Support scope](https://github.com/barichter/VSCTabs/blob/main/SUPPORT.md)
+- [Security policy and reporting status](https://github.com/barichter/VSCTabs/blob/main/SECURITY.md)
+- [v0.2.10 release notes](https://github.com/barichter/VSCTabs/blob/main/docs/release-notes/v0.2.10.md)
+
+For suspected vulnerabilities, **do not open a public issue or send sensitive
+details to any project channel**. Private vulnerability reporting has not yet
+been enabled and verified for this repository. Follow the
+[security policy and reporting status](https://github.com/barichter/VSCTabs/blob/main/SECURITY.md)
+and wait for an explicitly verified private channel.
 
 ## Contributing
 
-See [CONTRIBUTING.md](CONTRIBUTING.md) for prerequisites, build and test
-commands, testing expectations, and issue/PR guidance.
+See [CONTRIBUTING.md](https://github.com/barichter/VSCTabs/blob/main/CONTRIBUTING.md).
+Maintainers should use the
+[release process and checklist](https://github.com/barichter/VSCTabs/blob/main/docs/maintainers/release-process.md); it keeps
+signing, package verification, and local GitHub metadata copy out of the user
+flow.
 
-## Release artifacts
+## License
 
-The release commit prepared for `v0.2.10` contains:
-
-- `dist\CodeWindowTabs.exe` — reviewed prebuilt Windows executable;
-- `dist\SHA256SUMS.txt` — SHA-256 checksum for the exact committed bytes.
-
-`artifacts\CodeWindowTabs.exe` remains the local, ignored build output. CI
-validates source builds and native-window tests. Before publication, maintainers
-must verify the approved `dist` binary's version, signature state, and checksum,
-merge the distribution pull request, and then create `v0.2.10` at the release
-commit. Creating the tag or GitHub release is not part of the distribution commit.
-
-## Code signing
-
-The committed `dist\CodeWindowTabs.exe` is currently unsigned. Before wider
-distribution, use either a code-signing certificate in a protected certificate
-store or Microsoft Azure Artifact Signing (the service formerly named Azure
-Trusted Signing). Artifact Signing and signing-tool details below follow
-Microsoft's current
-[Artifact Signing integration guide](https://learn.microsoft.com/en-us/azure/artifact-signing/how-to-signing-integrations).
-
-### Azure Artifact Signing prerequisites
-
-For a publicly distributed Windows executable:
-
-- Use a Microsoft Entra tenant and a paid Azure subscription. Register the
-  `Microsoft.CodeSigning` resource provider in the subscription, then create an
-  Artifact Signing account in a
-  [supported region](https://learn.microsoft.com/en-us/azure/artifact-signing/quickstart).
-- Complete organization or individual identity validation in the Azure portal
-  and create a certificate profile associated with that validated identity. A
-  completed identity validation is required before a profile can be created; use
-  a **Public Trust** profile for normal public distribution. Private Trust and
-  test profiles have different trust guarantees.
-- Assign the signing identity **Artifact Signing Certificate Profile Signer**,
-  preferably at the individual certificate-profile scope. Provisioning an
-  account/profile requires at least Contributor. Managing identity validation
-  requires **Artifact Signing Identity Verifier** (and at least Reader at
-  subscription scope). See
-  [Artifact Signing resources and roles](https://learn.microsoft.com/en-us/azure/artifact-signing/concept-resources-roles)
-  and [Assign roles in Artifact Signing](https://learn.microsoft.com/en-us/azure/artifact-signing/tutorial-assign-roles).
-- Install a supported Windows SDK `signtool.exe` and the current Artifact Signing
-  client tools. Microsoft currently documents minimum SignTool file version
-  `10.0.2261.755` and does not support SDK version 20348 with this Dlib. The
-  supported integration also requires the .NET runtime and Visual C++
-  redistributable used by the Dlib. The all-in-one installer obtains the
-  coordinated dependencies:
-
-  ```powershell
-  winget install -e --id Microsoft.Azure.ArtifactSigningClientTools
-  ```
-
-- The Dlib authenticates with `DefaultAzureCredential`. For interactive local
-  signing, sign in with `az login`, select the subscription with `az account set`,
-  and ensure that Entra identity has the profile Signer role. Automation may use
-  a managed identity, workload identity, or environment/service-principal
-  credential; prefer federated or managed identity over a stored client secret.
-  The metadata file can use `ExcludeCredentials` to omit unwanted credential
-  types from the default chain. Credential values do not belong in source
-  control.
-
-The manual Dlib is available in the Microsoft
-[`Microsoft.ArtifactSigning.Client`](https://www.nuget.org/packages/Microsoft.ArtifactSigning.Client)
-NuGet package (or download/extract the package from that page). For example:
-
-```powershell
-nuget.exe install Microsoft.ArtifactSigning.Client -x
-```
-
-Use the package's `bin\x64\Azure.CodeSigning.Dlib.dll` with x64 SignTool, or the
-matching x86 file with x86 SignTool. The package retains that Dlib filename even
-though the service is now named Artifact Signing.
-
-Create a real `metadata.json` outside the repository. It must contain:
-
-```json
-{
-  "Endpoint": "https://<region>.codesigning.azure.net",
-  "CodeSigningAccountName": "<Artifact Signing account name>",
-  "CertificateProfileName": "<certificate profile name>",
-  "CorrelationId": "<optional build or workflow identifier>"
-}
-```
-
-`Endpoint` is required and must match the region of the account and profile;
-`CodeSigningAccountName` and `CertificateProfileName` are required.
-`CorrelationId` is optional and is only an opaque request-correlation value.
-The optional `ExcludeCredentials` array can restrict the Dlib's
-`DefaultAzureCredential` chain to intended credential types. Its values are the
-credential class names from the selected Azure Identity client, such as
-`EnvironmentCredential`, `ManagedIdentityCredential`, `WorkloadIdentityCredential`,
-`VisualStudioCredential`, `VisualStudioCodeCredential`, `AzureCliCredential`,
-`AzurePowerShellCredential`, `AzureDeveloperCliCredential`, and
-`InteractiveBrowserCredential`. Keep account data, tenant/service-principal
-configuration, and the metadata file outside the repository unless your
-organization's review process has explicitly approved them; never place
-credential values in the JSON.
-
-After authentication is available, sign the executable with matching
-architectures for SignTool and the Dlib:
-
-```cmd
-"<Windows SDK bin>\x64\signtool.exe" sign /v /debug /fd SHA256 /tr "http://timestamp.acs.microsoft.com" /td SHA256 /dlib "<Artifact Signing package>\bin\x64\Azure.CodeSigning.Dlib.dll" /dmdf "<metadata directory>\metadata.json" "dist\CodeWindowTabs.exe"
-```
-
-`/tr` is the RFC 3161 timestamp service and `/td SHA256` selects the timestamp
-digest. Timestamping is critical because Artifact Signing certificates have
-short validity (currently three days); without a valid timestamp, a signature
-will not continue to verify after the certificate expires. The command above uses
-Microsoft's recommended public RSA timestamp authority.
-
-Verify the signed executable under the Authenticode policy, and then re-hash the
-modified bytes:
-
-```cmd
-"<Windows SDK bin>\x64\signtool.exe" verify /pa /v "dist\CodeWindowTabs.exe"
-powershell -NoProfile -Command "$sha=[Security.Cryptography.SHA256]::Create(); $stream=[IO.File]::OpenRead('dist\CodeWindowTabs.exe'); try { $hash=[BitConverter]::ToString($sha.ComputeHash($stream)).Replace('-','') } finally { $stream.Dispose(); $sha.Dispose() }; [IO.File]::WriteAllText('dist\SHA256SUMS.txt',$hash + '  CodeWindowTabs.exe' + [Environment]::NewLine,[Text.Encoding]::ASCII); Write-Host $hash"
-```
-
-Signing changes the executable, so the checksum must be regenerated only after a
-successful signature verification and must be updated in the same release change
-as the signed executable.
-
-### Local certificate-store signing
-
-For a certificate already installed in the current user's protected `My`
-certificate store, retain the standard Windows SignTool workflow:
-
-```cmd
-signtool sign /sha1 %SIGN_CERT_THUMBPRINT% /fd SHA256 /tr "%SIGN_TIMESTAMP_URL%" /td SHA256 "dist\CodeWindowTabs.exe"
-signtool verify /pa /v "dist\CodeWindowTabs.exe"
-powershell -NoProfile -Command "$sha=[Security.Cryptography.SHA256]::Create(); $stream=[IO.File]::OpenRead('dist\CodeWindowTabs.exe'); try { $hash=[BitConverter]::ToString($sha.ComputeHash($stream)).Replace('-','') } finally { $stream.Dispose(); $sha.Dispose() }; [IO.File]::WriteAllText('dist\SHA256SUMS.txt',$hash + '  CodeWindowTabs.exe' + [Environment]::NewLine,[Text.Encoding]::ASCII); Write-Host $hash"
-```
-
-`SIGN_CERT_THUMBPRINT` identifies the selected store certificate;
-`SIGN_TIMESTAMP_URL` is the RFC 3161 endpoint supplied by its CA. Add `/sm` when
-the selected certificate is intentionally in the local-computer store. See
-[Microsoft's SignTool guidance](https://learn.microsoft.com/en-us/windows/win32/seccrypto/using-signtool-to-sign-a-file).
-
-Never commit `.pfx`, `.p12`, `.snk`, `.key`, private keys, passwords, access tokens,
-client secrets, or credential-bearing environment files. Prefer a protected
-certificate store, hardware-backed key, Artifact Signing, or another managed
-signing service over a repository file. Generated signing clients, metadata with
-real organization details, and temporary signing artifacts stay outside the
-repository.
-
-## Licensing
-
-This repository uses the [MIT License](LICENSE).
+[MIT License](LICENSE).
