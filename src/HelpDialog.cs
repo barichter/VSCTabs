@@ -40,29 +40,40 @@ Right-click a project tab and choose Release this window. The window becomes
 independent. To bring released projects back, open the three-dot group menu and
 choose Include released windows again.
 
-To release every managed project, choose Release all windows from the three-dot
-menu. The windows become independent and the strip disappears, but VSCTabs stays in the tray. Released windows remain
+To release every managed project, enable Show tray icon in Settings, then choose
+Release all windows from the three-dot menu. The windows become independent and
+the strip disappears, but VSCTabs stays in the tray. Released windows remain
 excluded until you show the strip and choose Include released windows again.
+Release-all is unavailable without tray access so you can always recover the strip.
 
 The three-dot menu contains actions for the whole group. A tab's right-click menu
 contains actions for that individual project.
 
 TRAY OPERATION
 
-Right-click the VSCTabs notification-area icon for Show tab strip,
-Hide tab strip, Start with Windows (in tray), Help, and Exit and release all windows.
+The notification-area icon is off by default. To opt in, open the three-dot
+group menu, choose Settings, and select Show tray icon.
+
+When the icon is enabled, right-click it for Show tab strip, Hide tab strip,
+Start with Windows (in tray), Help, and Exit and release all windows.
 Double-clicking the icon or choosing Show tab strip restores the strip and its
-keyboard access. Hiding the strip does not release managed windows; discovery and
-timer processing continue in the background.
+keyboard access.
 To quit VSCTabs, right-click the tray icon and choose Exit and release all windows.
 The three-dot menu's Release all windows command does not exit the tray app.
+
+Hiding removes the tab strip from the screen when you want an unobstructed view.
+It does not exit VSCTabs, release the managed windows, or stop discovery and
+group tracking. The tray icon is what lets you bring the strip back, so hiding is
+available only while that icon is enabled.
 
 Start with Windows (in tray) is off by default. When enabled, VSCTabs
 stores one Run command for the current Windows user so Windows starts the quoted
 current executable with a tray-start switch. It does not install a service, use
 Task Scheduler, request elevation, or change another user's or application's
 setting. At that startup, the process runs normally with the strip hidden and the
-tray icon visible; this is not concealment from Windows.
+tray icon visible; this is not concealment from Windows. If the tray preference
+is later disabled, Windows startup still honors the executable but opens the
+strip normally instead of starting hidden.
 
 To disable automatic startup, reopen the tray menu and uncheck Start with Windows
 (in tray). If you moved the executable, toggle the setting off and back on to

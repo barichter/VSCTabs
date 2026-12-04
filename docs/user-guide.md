@@ -68,8 +68,9 @@ downloaded files is not acceptable.
 | Minimize a group | Minimize the visible VS Code window. Restore it from the Windows taskbar to bring the strip back. |
 | Open another project | Click **+**, choose a VS Code edition, then select **New Window** or **Open Folder...**. |
 | Release one project | Right-click its tab and choose **Release this window**. The window becomes independent. |
-| Release all projects | Choose **Release all windows** from the three-dot menu. The windows become independent and the strip disappears; VSCTabs stays in the tray. |
+| Release all projects | Enable tray access, then choose **Release all windows** from the three-dot menu. The windows become independent and the strip disappears; VSCTabs stays in the tray. |
 | Bring released projects back | Open the three-dot menu and choose **Include released windows again**. |
+| Enable tray access | Open the three-dot menu, choose **Settings**, and turn on **Show tray icon**. The option is off on first launch. |
 | Hide the strip | Right-click the tray icon and choose **Hide tab strip**. Managed windows remain grouped. |
 | Show the strip | Double-click the tray icon, or choose **Show tab strip** from its menu. |
 | Start at Windows sign-in | Choose **Start with Windows (in tray)** from the tray menu. The setting is opt-in and off by default. |
@@ -87,12 +88,19 @@ changing your selection or reading position.
 
 ## Tray operation and optional Windows startup
 
+The notification-area icon is off on first launch. Open the three-dot menu,
+choose **Settings**, and turn on **Show tray icon** to opt in.
+
 Right-click the VSCTabs notification-area icon for a dedicated tray menu
 with **Show tab strip**, **Hide tab strip**, **Start with Windows (in tray)**,
 **Help**, and **Exit and release all windows**. Double-clicking the icon also
-restores the strip. Hiding is not exiting: managed group state is retained, window
-discovery continues, and the timer keeps processing while the strip remains
-hidden. The strip stays hidden until you show it again.
+restores the strip.
+
+Hiding is useful when you want the strip out of the way and prefer a cleaner,
+uninterrupted VS Code view. It is not the same as exiting: managed group state is
+retained, window discovery continues, and the timer keeps processing. The tray
+icon is the route back to **Show tab strip**, so hiding is unavailable while the
+icon is disabled. The strip stays hidden until you show it again.
 
 To make every managed window independent instead, choose **Release all windows**
 from the three-dot menu. This restores the windows and hides the strip without
@@ -110,9 +118,15 @@ tray-start switch. This setting does not use an installer, Task Scheduler,
 service, elevation, machine-wide registry key, network access, or another
 application's startup entry.
 
+An existing Run entry under the legacy `Code Window Tabs` name is recognized for
+compatibility. Enabling the setting under VSCTabs replaces it; disabling removes
+both names.
+
 When Windows launches that entry, VSCTabs runs normally with its strip
 hidden and its notification-area icon visible. This is ordinary optional startup,
-not concealment from Windows. To disable it, reopen the tray menu and uncheck
+not concealment from Windows. If you later disable the tray preference, the same
+startup entry launches VSCTabs with the strip visible instead of trapping it in
+a hidden state. To disable startup, reopen the tray menu and uncheck
 **Start with Windows (in tray)**. If the executable moved, turn the setting off
 and on again to replace VSCTabs' own command with the new path. Read or
 write failures are reported, and a failed operation does not mark the setting as
@@ -131,6 +145,9 @@ Choose **Choose custom VS Code executable...** for a portable or nonstandard
 installation. Only an existing, accessible Windows `.exe` is accepted. Selected
 custom executable paths are stored in the current user's
 `HKCU\Software\VSCTabs` registry key.
+
+VSCTabs also reads `HKCU\Software\CodeWindowTabs` as a legacy fallback. Saving a
+custom executable change under VSCTabs removes the legacy value.
 
 The executable is handed directly to Windows for launching. If that VS Code
 edition is already running, VS Code may reuse its existing process.

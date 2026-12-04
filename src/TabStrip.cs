@@ -14,6 +14,7 @@ namespace VSCTabs
         private readonly Func<List<IntPtr>> discover;
         private readonly VsCodeLauncher launcher;
         private readonly StartupRegistration startupRegistration;
+        private readonly ITraySettingsStore traySettingsStore;
         private readonly Action<Form> showHelp;
         private readonly Action<string> warningObserver;
         private readonly Timer timer = new Timer();
@@ -41,6 +42,10 @@ namespace VSCTabs
             new ToolStripMenuItem("Help");
         private readonly ToolStripMenuItem trayExit =
             new ToolStripMenuItem("Exit and release all windows");
+        private readonly ToolStripMenuItem settingsMenu =
+            new ToolStripMenuItem("Settings");
+        private readonly ToolStripMenuItem trayIconSetting =
+            new ToolStripMenuItem("Show tray icon");
         private readonly Font tabFont = new Font("Segoe UI", 9F);
         private readonly DragGesture groupDrag = new DragGesture(4);
         private readonly DragGesture tabDrag = new DragGesture(4);
@@ -61,31 +66,41 @@ namespace VSCTabs
         private bool closing;
         private bool resourcesDisposed;
         private bool stackWarningShown;
+        private bool trayIconEnabled;
+        private string pendingWarning;
         private int ticks;
 
         internal TabStrip(Func<List<IntPtr>> discoverWindows, VsCodeLauncher vsCodeLauncher)
             : this(discoverWindows, vsCodeLauncher, null,
                 new StartupRegistration(new CurrentUserStartupRegistrationStore(),
-                    Application.ExecutablePath), null, false) { }
+                    Application.ExecutablePath), new CurrentUserTraySettingsStore(), null, false) { }
 
         internal TabStrip(Func<List<IntPtr>> discoverWindows, VsCodeLauncher vsCodeLauncher,
             Action<Form> helpDialog)
             : this(discoverWindows, vsCodeLauncher, helpDialog,
                 new StartupRegistration(new CurrentUserStartupRegistrationStore(),
-                    Application.ExecutablePath), null, false) { }
+                    Application.ExecutablePath), new CurrentUserTraySettingsStore(), null, false) { }
 
         internal TabStrip(Func<List<IntPtr>> discoverWindows, VsCodeLauncher vsCodeLauncher,
-            Action<Form> helpDialog, StartupRegistration startup,
+            Action<Form> helpDialog, StartupRegistration startup, ITraySettingsStore traySettings,
             Action<string> reportWarning, bool startInTray)
         {
             if (vsCodeLauncher == null) throw new ArgumentNullException("vsCodeLauncher");
             if (startup == null) throw new ArgumentNullException("startup");
+            if (traySettings == null) throw new ArgumentNullException("traySettings");
             discover = discoverWindows;
             launcher = vsCodeLauncher;
             showHelp = helpDialog;
             startupRegistration = startup;
+            traySettingsStore = traySettings;
             warningObserver = reportWarning;
-            stripHiddenByUser = startInTray;
+            string traySettingError;
+            if (!traySettingsStore.TryRead(out trayIconEnabled, out traySettingError))
+            {
+                trayIconEnabled = false;
+                pendingWarning = traySettingError;
+            }
+            stripHiddenByUser = startInTray && trayIconEnabled;
             launcher.Warning = ShowRuntimeWarning;
             group.Warning = ShowRuntimeWarning;
             group.Changed = true;
@@ -177,6 +192,14 @@ namespace VSCTabs
             menu.Items.Add(release);
             menu.Items.Add("Include released windows again", null, delegate { group.AllowReleased(); UpdateGroup(true); });
             menu.Items.Add(new ToolStripSeparator());
+            settingsMenu.AccessibleName = settingsMenu.Text;
+            trayIconSetting.AccessibleName = trayIconSetting.Text;
+            trayIconSetting.ToolTipText =
+                "Keep VSCTabs available in the Windows notification area.";
+            trayIconSetting.Click += delegate { ToggleTrayIconPreference(); };
+            settingsMenu.DropDownItems.Add(trayIconSetting);
+            menu.Items.Add(settingsMenu);
+            menu.Items.Add(new ToolStripSeparator());
             var help = new ToolStripMenuItem("Help - user guide and troubleshooting");
             help.ToolTipText = "Open the built-in VSCTabs end-user guide.";
             help.Click += delegate
@@ -194,6 +217,7 @@ namespace VSCTabs
             {
                 maximize.Text = group.Maximized ? "Restore group size" : "Maximize group";
                 maximize.Enabled = release.Enabled = group.Active != null;
+                RefreshTrayIconPreference();
                 UpdateTrayVisibilityCommands();
             };
             menu.Closed += delegate
@@ -257,15 +281,23 @@ namespace VSCTabs
             tray.Text = Text + " " + Application.ProductVersion;
             tray.ContextMenuStrip = trayMenu;
             tray.DoubleClick += delegate { ShowTabStrip(); };
-            tray.Visible = true;
+            ApplyTrayIconState(trayIconEnabled);
             timer.Interval = 100;
             timer.Tick += delegate { UpdateGroup(++ticks % 10 == 0); };
             timer.Start();
-            Shown += delegate { BeginInvoke(new Action(delegate { UpdateGroup(true); })); };
+            Shown += delegate
+            {
+                BeginInvoke(new Action(delegate
+                {
+                    UpdateGroup(true);
+                    ShowPendingWarning();
+                }));
+            };
             locationMonitor = new Native.WindowLocationMonitor(WindowLocationChanged);
         }
 
         protected override bool ShowWithoutActivation { get { return true; } }
+        internal bool StartsInTray { get { return stripHiddenByUser && trayIconEnabled; } }
 
         private Icon LoadApplicationIcon()
         {
@@ -304,6 +336,7 @@ namespace VSCTabs
 
         private void HideTabStrip()
         {
+            if (!trayIconEnabled) return;
             stripHiddenByUser = true;
             Hide();
             UpdateTrayVisibilityCommands();
@@ -322,12 +355,55 @@ namespace VSCTabs
         private void UpdateTrayVisibilityCommands()
         {
             bool stripVisible = Visible && !stripHiddenByUser;
-            trayShow.Enabled = !stripVisible;
-            trayHide.Enabled = stripVisible;
+            trayShow.Enabled = trayIconEnabled && !stripVisible;
+            trayHide.Enabled = trayIconEnabled && stripVisible;
             releaseAll.Enabled = tray.Visible;
             releaseAll.ToolTipText = tray.Visible
                 ? "Restore all managed windows and hide the strip without exiting."
-                : "Enable tray access before releasing all windows.";
+                : "Enable Show tray icon in Settings before releasing all windows.";
+        }
+
+        private void RefreshTrayIconPreference()
+        {
+            bool enabled;
+            string error;
+            if (!traySettingsStore.TryRead(out enabled, out error))
+            {
+                trayIconSetting.Enabled = false;
+                trayIconSetting.ToolTipText = error;
+                ShowRuntimeWarning(error);
+                return;
+            }
+            ApplyTrayIconState(enabled);
+        }
+
+        private void ToggleTrayIconPreference()
+        {
+            bool desired = !trayIconSetting.Checked;
+            string error;
+            if (!traySettingsStore.TryWrite(desired, out error))
+            {
+                RefreshTrayIconPreference();
+                ShowRuntimeWarning(String.IsNullOrEmpty(error)
+                    ? "VSCTabs could not save the tray setting."
+                    : error);
+                return;
+            }
+            ApplyTrayIconState(desired);
+            if (!desired && stripHiddenByUser) ShowTabStrip();
+        }
+
+        private void ApplyTrayIconState(bool enabled)
+        {
+            trayIconEnabled = enabled;
+            trayIconSetting.Checked = enabled;
+            trayIconSetting.Enabled = true;
+            trayIconSetting.ToolTipText = enabled
+                ? "VSCTabs appears in the notification area and can hide the tab strip."
+                : "VSCTabs stays on the tab strip and does not reserve a tray icon.";
+            tray.Visible = enabled;
+            if (!enabled && stripHiddenByUser) stripHiddenByUser = false;
+            UpdateTrayVisibilityCommands();
         }
 
         private void UpdateTrayMenuState()
@@ -805,9 +881,33 @@ namespace VSCTabs
         private void ShowRuntimeWarning(string message)
         {
             if (closing) return;
-            if (warningObserver != null) warningObserver(message);
-            if (!tray.Visible) return;
-            tray.ShowBalloonTip(6000, "VSCTabs needs attention", message, ToolTipIcon.Warning);
+            if (warningObserver != null)
+            {
+                warningObserver(message);
+                return;
+            }
+            if (tray.Visible)
+            {
+                tray.ShowBalloonTip(6000, "VSCTabs needs attention", message, ToolTipIcon.Warning);
+                return;
+            }
+            if (IsHandleCreated && Visible)
+            {
+                MessageBox.Show(this, message, "VSCTabs needs attention",
+                    MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                return;
+            }
+            if (String.IsNullOrEmpty(pendingWarning)) pendingWarning = message;
+            else if (pendingWarning.IndexOf(message, StringComparison.Ordinal) < 0)
+                pendingWarning += Environment.NewLine + Environment.NewLine + message;
+        }
+
+        private void ShowPendingWarning()
+        {
+            if (String.IsNullOrEmpty(pendingWarning)) return;
+            string message = pendingWarning;
+            pendingWarning = null;
+            ShowRuntimeWarning(message);
         }
 
         private void RebuildTabs()

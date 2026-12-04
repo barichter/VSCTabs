@@ -54,7 +54,7 @@ if not exist "%compiler%" (
   exit /b 1
 )
 
-"%compiler%" /nologo /optimize+ /warn:4 /target:winexe /platform:anycpu /win32manifest:src\app.manifest /reference:System.Windows.Forms.dll /reference:System.Drawing.dll /out:"%temporary%" src\*.cs
+"%compiler%" /nologo /optimize+ /warn:4 /target:winexe /platform:anycpu /win32manifest:src\app.manifest /win32icon:src\VSCTabs.ico /reference:System.Windows.Forms.dll /reference:System.Drawing.dll /out:"%temporary%" src\*.cs
 if errorlevel 1 (
   del /q "%temporary%" >nul 2>&1
   echo Build failed. The existing artifacts\VSCTabs.exe was left unchanged.

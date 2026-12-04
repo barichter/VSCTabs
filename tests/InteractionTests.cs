@@ -25,6 +25,7 @@ namespace VSCTabs
             Run("right-click tab menu releases the captured project", TestTabMenuRelease);
             Run("VS Code discovery, custom storage, arguments, and launch failures", TestVsCodeLauncher);
             Run("tray launch detection and current-user startup registration", TestStartupRegistration);
+            Run("tray icon is opt-in and the Settings switch persists", TestTrayIconPreference);
             Run("tray commands retain state and distinguish release-all from exit",
                 TestTrayOperation);
             Run("window transitions retry, foreground settles, and failed focus rolls back", TestAtomicTabSwitch);
@@ -503,6 +504,83 @@ namespace VSCTabs
                 "A failed disable claimed success or removed the startup entry.");
         }
 
+        private static void TestTrayIconPreference()
+        {
+            var launcher = new VsCodeLauncher(new TestExecutableStore(new string[0]),
+                delegate(string path) { return false; },
+                delegate(string path) { return false; },
+                delegate(ProcessStartInfo start) { return true; },
+                @"C:\Local AppData", @"C:\Program Files", @"C:\Program Files (x86)");
+            var startupStore = new TestStartupRegistrationStore
+            {
+                CommandLine = "\"C:\\Existing\\VSCTabs.exe\" --tray"
+            };
+            var registration = new StartupRegistration(startupStore,
+                @"C:\VSCTabs\VSCTabs.exe");
+            var traySettings = new TestTraySettingsStore();
+            var warnings = new List<string>();
+            var strip = new TabStrip(delegate { return new List<IntPtr>(); }, launcher, null,
+                registration, traySettings, delegate(string message)
+                {
+                    warnings.Add(message);
+                }, true);
+            try
+            {
+                strip.CreateControl();
+                strip.Show();
+                Pump();
+                var tray = (NotifyIcon)GetField(strip, "tray");
+                Assert(strip.Visible && !strip.StartsInTray && !tray.Visible,
+                    "A first launch with --tray ignored the default-off preference.");
+
+                var groupMenu = (ContextMenuStrip)GetField(strip, "menu");
+                ToolStripMenuItem settings = groupMenu.Items.OfType<ToolStripMenuItem>()
+                    .Single(item => item.Text == "Settings");
+                ToolStripMenuItem traySetting = settings.DropDownItems
+                    .OfType<ToolStripMenuItem>()
+                    .Single(item => item.Text == "Show tray icon");
+                Assert(!traySetting.Checked,
+                    "The Settings switch did not start off on a new preference store.");
+
+                traySetting.PerformClick();
+                Pump();
+                Assert(tray.Visible && traySetting.Checked && traySettings.Enabled &&
+                    traySettings.WriteAttempts == 1,
+                    "Enabling the tray icon did not persist and apply the setting.");
+
+                int warningCount = warnings.Count;
+                traySettings.FailRead = true;
+                Invoke(strip, "RefreshTrayIconPreference");
+                Assert(tray.Visible && !traySetting.Enabled &&
+                    warnings.Count == warningCount + 1,
+                    "A failed tray-setting read hid the icon or hid its error.");
+                traySettings.FailRead = false;
+                Invoke(strip, "RefreshTrayIconPreference");
+                Assert(traySetting.Enabled && traySetting.Checked,
+                    "The tray setting did not recover after a read failure.");
+
+                warningCount = warnings.Count;
+                traySettings.FailWrite = true;
+                traySetting.PerformClick();
+                Pump();
+                Assert(tray.Visible && traySetting.Checked && traySettings.Enabled &&
+                    warnings.Count == warningCount + 1,
+                    "A failed tray-setting write changed the icon or hid its error.");
+
+                traySettings.FailWrite = false;
+                traySetting.PerformClick();
+                Pump();
+                Assert(!tray.Visible && !traySetting.Checked && !traySettings.Enabled &&
+                    strip.Visible && startupStore.CommandLine != null,
+                    "Disabling the tray icon did not keep the strip visible and preserve state.");
+            }
+            finally
+            {
+                if (!strip.IsDisposed) strip.Dispose();
+                Pump();
+            }
+        }
+
         private static void TestTrayOperation()
         {
             Rectangle work = Screen.PrimaryScreen.WorkingArea;
@@ -528,7 +606,8 @@ namespace VSCTabs
             {
                 discoveries++;
                 return new List<IntPtr>(handles);
-            }, launcher, null, registration, delegate(string message)
+            }, launcher, null, registration,
+                new TestTraySettingsStore { Enabled = true }, delegate(string message)
             {
                 warnings.Add(message);
             }, true);
@@ -1807,6 +1886,32 @@ namespace VSCTabs
                 error = FailDelete ? "Injected startup delete failure." : null;
                 if (FailDelete) return false;
                 CommandLine = null;
+                return true;
+            }
+        }
+
+        private sealed class TestTraySettingsStore : ITraySettingsStore
+        {
+            internal bool Enabled;
+            internal int ReadAttempts;
+            internal int WriteAttempts;
+            internal bool FailRead;
+            internal bool FailWrite;
+
+            public bool TryRead(out bool enabled, out string error)
+            {
+                ReadAttempts++;
+                enabled = Enabled;
+                error = FailRead ? "Injected tray setting read failure." : null;
+                return !FailRead;
+            }
+
+            public bool TryWrite(bool enabled, out string error)
+            {
+                WriteAttempts++;
+                error = FailWrite ? "Injected tray setting write failure." : null;
+                if (FailWrite) return false;
+                Enabled = enabled;
                 return true;
             }
         }

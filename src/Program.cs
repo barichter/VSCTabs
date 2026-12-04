@@ -33,11 +33,12 @@ namespace VSCTabs
                 using (var strip = new TabStrip(delegate
                 {
                     return Native.Windows(Native.CodePids(launcher.CustomExecutablePaths()));
-                }, launcher, null, startup, null, startInTray))
+                }, launcher, null, startup, new CurrentUserTraySettingsStore(),
+                    null, startInTray))
                 using (var context = new ApplicationContext(strip))
                 {
                     strip.CreateControl();
-                    if (!startInTray) strip.Show();
+                    if (!strip.StartsInTray) strip.Show();
                     Application.Run(context);
                 }
             }

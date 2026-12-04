@@ -105,8 +105,14 @@ That executable reflects the current checkout, not necessarily the frozen
    dotted grip or blank strip to move the group.
 4. Right-click a tab to release one project. Use the three-dot menu for group
    actions, built-in Help, and **Release all windows**.
+5. Tray access is off by default. To enable it, open the three-dot menu, choose
+   **Settings**, and turn on **Show tray icon**.
 
-**Release all windows** restores every managed window
+The tray icon is optional because not every user wants another notification-area
+resident. When enabled, it gives you a restore point for a hidden tab strip.
+Hiding the strip clears its screen space and visual distraction without exiting
+VSCTabs, releasing windows, or stopping discovery and group tracking.
+With tray access enabled, **Release all windows** restores every managed window
 and hides the strip while VSCTabs stays in the tray. To quit, right-click the tray
 icon and choose **Exit and release all windows**.
 
@@ -121,6 +127,9 @@ icon and choose **Exit and release all windows**.
   files.
 - Custom VS Code executable selections are stored only under the current user's
   `HKCU\Software\VSCTabs` registry key.
+- Existing custom executable and startup settings from the legacy app name are
+  read for compatibility. The next successful settings change writes the
+  `VSCTabs` name and removes the legacy setting where applicable.
 - Current source builds can optionally store the quoted VSCTabs
   executable plus `--tray` in the current user's Windows Run key. The setting is
   off by default and is not present in the frozen `v0.2.10` release.
