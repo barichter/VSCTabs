@@ -29,6 +29,8 @@ namespace CodeWindowTabs
         private readonly ToolStripMenuItem maximize = new ToolStripMenuItem();
         private readonly ToolStripMenuItem release = new ToolStripMenuItem("Release selected window");
         private readonly ToolStripMenuItem releaseTab = new ToolStripMenuItem("Release this window");
+        private readonly ToolStripMenuItem releaseAll =
+            new ToolStripMenuItem("Release all windows");
         private readonly ToolStripMenuItem trayShow =
             new ToolStripMenuItem("Show tab strip");
         private readonly ToolStripMenuItem trayHide =
@@ -185,11 +187,14 @@ namespace CodeWindowTabs
             menu.Items.Add(help);
             menu.Items.Add(new ToolStripSeparator());
             menu.Items.Add(new ToolStripMenuItem("Code Window Tabs " + Application.ProductVersion) { Enabled = false });
-            menu.Items.Add("Exit and release all windows", null, delegate { Close(); });
+            releaseAll.AccessibleName = releaseAll.Text;
+            releaseAll.Click += delegate { ReleaseAllWindows(); };
+            menu.Items.Add(releaseAll);
             menu.Opening += delegate
             {
                 maximize.Text = group.Maximized ? "Restore group size" : "Maximize group";
                 maximize.Enabled = release.Enabled = group.Active != null;
+                UpdateTrayVisibilityCommands();
             };
             menu.Closed += delegate
             {
@@ -304,11 +309,25 @@ namespace CodeWindowTabs
             UpdateTrayVisibilityCommands();
         }
 
+        private void ReleaseAllWindows()
+        {
+            Project active = group.Active;
+            foreach (Project project in group.Projects.ToArray())
+                if (project != active) group.Release(project);
+            if (active != null) group.Release(active);
+            RebuildTabs();
+            HideTabStrip();
+        }
+
         private void UpdateTrayVisibilityCommands()
         {
             bool stripVisible = Visible && !stripHiddenByUser;
             trayShow.Enabled = !stripVisible;
             trayHide.Enabled = stripVisible;
+            releaseAll.Enabled = tray.Visible;
+            releaseAll.ToolTipText = tray.Visible
+                ? "Restore all managed windows and hide the strip without exiting."
+                : "Enable tray access before releasing all windows.";
         }
 
         private void UpdateTrayMenuState()

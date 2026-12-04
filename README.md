@@ -104,7 +104,11 @@ That executable reflects the current checkout, not necessarily the frozen
 3. Select a tab to switch projects, drag a visible tab to reorder it, and use the
    dotted grip or blank strip to move the group.
 4. Right-click a tab to release one project. Use the three-dot menu for group
-   actions, built-in Help, and **Exit and release all windows**.
+   actions, built-in Help, and **Release all windows**.
+
+**Release all windows** restores every managed window
+and hides the strip while Code Window Tabs stays in the tray. To quit, right-click the tray
+icon and choose **Exit and release all windows**.
 
 ## Privacy, privileges, and trust boundary
 

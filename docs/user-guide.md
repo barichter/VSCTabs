@@ -68,11 +68,12 @@ downloaded files is not acceptable.
 | Minimize a group | Minimize the visible VS Code window. Restore it from the Windows taskbar to bring the strip back. |
 | Open another project | Click **+**, choose a VS Code edition, then select **New Window** or **Open Folder...**. |
 | Release one project | Right-click its tab and choose **Release this window**. The window becomes independent. |
+| Release all projects | Choose **Release all windows** from the three-dot menu. The windows become independent and the strip disappears; Code Window Tabs stays in the tray. |
 | Bring released projects back | Open the three-dot menu and choose **Include released windows again**. |
 | Hide the strip | Right-click the tray icon and choose **Hide tab strip**. Managed windows remain grouped. |
 | Show the strip | Double-click the tray icon, or choose **Show tab strip** from its menu. |
 | Start at Windows sign-in | Choose **Start with Windows (in tray)** from the tray menu. The setting is opt-in and off by default. |
-| Exit the utility | Open the three-dot menu or tray menu and choose **Exit and release all windows**. |
+| Exit the utility | Right-click the tray icon and choose **Exit and release all windows**. |
 | Open Help | Choose Help from the tray menu or **Help - user guide and troubleshooting** from the three-dot menu. The resizable built-in popup does not block tab switching. |
 
 The three-dot button contains group actions. Right-clicking a tab contains actions
@@ -92,6 +93,14 @@ with **Show tab strip**, **Hide tab strip**, **Start with Windows (in tray)**,
 restores the strip. Hiding is not exiting: managed group state is retained, window
 discovery continues, and the timer keeps processing while the strip remains
 hidden. The strip stays hidden until you show it again.
+
+To make every managed window independent instead, choose **Release all windows**
+from the three-dot menu. This restores the windows and hides the strip without
+quitting Code Window Tabs or removing its tray icon. Released windows stay excluded from
+discovery. To regroup them, show the strip from the tray, then choose
+**Include released windows again**. Release-all is available only with tray
+access enabled so the hidden strip always has a route back. To quit the utility,
+use **Exit and release all windows** in the tray menu.
 
 **Start with Windows (in tray)** is a checked, opt-in setting and is off by
 default. Enabling it writes one `Code Window Tabs` value under

@@ -40,6 +40,11 @@ Right-click a project tab and choose Release this window. The window becomes
 independent. To bring released projects back, open the three-dot group menu and
 choose Include released windows again.
 
+To release every managed project, choose Release all windows from the three-dot
+menu. The windows become independent and the strip disappears, but Code Window
+Tabs stays in the tray. Released windows remain
+excluded until you show the strip and choose Include released windows again.
+
 The three-dot menu contains actions for the whole group. A tab's right-click menu
 contains actions for that individual project.
 
@@ -50,6 +55,8 @@ Hide tab strip, Start with Windows (in tray), Help, and Exit and release all win
 Double-clicking the icon or choosing Show tab strip restores the strip and its
 keyboard access. Hiding the strip does not release managed windows; discovery and
 timer processing continue in the background.
+To quit Code Window Tabs, right-click the tray icon and choose Exit and release all windows.
+The three-dot menu's Release all windows command does not exit the tray app.
 
 Start with Windows (in tray) is off by default. When enabled, Code Window Tabs
 stores one Run command for the current Windows user so Windows starts the quoted

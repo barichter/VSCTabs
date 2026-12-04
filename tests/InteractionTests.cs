@@ -25,7 +25,7 @@ namespace CodeWindowTabs
             Run("right-click tab menu releases the captured project", TestTabMenuRelease);
             Run("VS Code discovery, custom storage, arguments, and launch failures", TestVsCodeLauncher);
             Run("tray launch detection and current-user startup registration", TestStartupRegistration);
-            Run("tray commands retain state, keep timers active, and release only on exit",
+            Run("tray commands retain state and distinguish release-all from exit",
                 TestTrayOperation);
             Run("window transitions retry, foreground settles, and failed focus rolls back", TestAtomicTabSwitch);
             Run("async placement matching compares state, geometry, and restore flags",
@@ -508,7 +508,9 @@ namespace CodeWindowTabs
             Rectangle work = Screen.PrimaryScreen.WorkingArea;
             var window = new TestWindow("Tray operation - Visual Studio Code",
                 new Rectangle(work.Left + 90, work.Top + 80, 560, 350));
-            var handles = new List<IntPtr> { window.Handle };
+            var second = new TestWindow("Tray release - Visual Studio Code",
+                new Rectangle(work.Left + 160, work.Top + 120, 590, 380));
+            var handles = new List<IntPtr> { window.Handle, second.Handle };
             var launcher = new VsCodeLauncher(new TestExecutableStore(new string[0]),
                 delegate(string path) { return false; },
                 delegate(string path) { return false; },
@@ -543,7 +545,7 @@ namespace CodeWindowTabs
                 var tray = (NotifyIcon)GetField(strip, "tray");
                 var trayMenu = (ContextMenuStrip)GetField(strip, "trayMenu");
                 var groupMenu = (ContextMenuStrip)GetField(strip, "menu");
-                Assert(!strip.Visible && timer.Enabled && group.Projects.Count == 1,
+                Assert(!strip.Visible && timer.Enabled && group.Projects.Count == 2,
                     "Tray startup did not keep the strip hidden while beginning discovery.");
                 Assert(!object.ReferenceEquals(trayMenu, groupMenu) &&
                     object.ReferenceEquals(tray.ContextMenuStrip, trayMenu),
@@ -559,6 +561,9 @@ namespace CodeWindowTabs
                     .Single(item => item.Text == "Help");
                 ToolStripMenuItem exit = trayMenu.Items.OfType<ToolStripMenuItem>()
                     .Single(item => item.Text == "Exit and release all windows");
+                ToolStripMenuItem releaseAll = groupMenu.Items.OfType<ToolStripMenuItem>()
+                    .Single(item => item.Text.EndsWith("release all windows",
+                        StringComparison.OrdinalIgnoreCase));
                 Invoke(strip, "UpdateTrayMenuState");
                 Assert(startup.Checked && show.Enabled && !hide.Enabled,
                     "The tray menu did not reflect the external startup state and hidden strip.");
@@ -579,7 +584,7 @@ namespace CodeWindowTabs
 
                 show.PerformClick();
                 Pump();
-                Assert(strip.Visible && group.Projects.Count == 1 &&
+                Assert(strip.Visible && group.Projects.Count == 2 &&
                     group.Active != null,
                     "Showing from the tray did not restore strip and group access.");
                 Invoke(strip, "UpdateTrayMenuState");
@@ -587,7 +592,7 @@ namespace CodeWindowTabs
                     "The tray show/hide commands did not update after the strip was shown.");
                 hide.PerformClick();
                 Pump();
-                Assert(!strip.Visible && group.Projects.Count == 1 && timer.Enabled,
+                Assert(!strip.Visible && group.Projects.Count == 2 && timer.Enabled,
                     "Hiding the strip stopped the timer or discarded managed group state.");
 
                 int beforeHiddenUpdate = discoveries;
@@ -644,9 +649,46 @@ namespace CodeWindowTabs
                     "A failed startup disable claimed success or removed the own entry.");
                 store.FailDelete = false;
 
+                Project[] released = group.Projects.ToArray();
+                releaseAll.PerformClick();
+                Pump();
+                Assert(!strip.IsDisposed && tray.Visible && timer.Enabled &&
+                    !strip.Visible && group.Projects.Count == 0,
+                    "The group-menu release-all command exited the tray app or left the strip visible.");
+                Assert(released.All(entry => entry.Alive &&
+                    !Native.IsIconic(entry.Window) &&
+                    BoundsEqual(Native.Bounds(entry.Window), entry.OriginalBounds, 1)),
+                    "Release-all did not restore every managed window's independent state.");
+
+                int beforeReleasedUpdate = discoveries;
+                Invoke(strip, "UpdateGroup", true);
+                for (int attempt = 0; attempt < 30 &&
+                    discoveries <= beforeReleasedUpdate + 1; attempt++) Pump();
+                Assert(discoveries > beforeReleasedUpdate + 1 &&
+                    group.Projects.Count == 0 && !strip.Visible && tray.Visible,
+                    "Discovery reenrolled released windows, reopened the strip, or stopped running.");
+
+                show.PerformClick();
+                Pump();
+                Assert(strip.Visible && group.Projects.Count == 0,
+                    "Showing the strip could not recover it without regrouping released windows.");
+                tray.Visible = false;
+                Invoke(strip, "UpdateTrayVisibilityCommands");
+                Assert(!releaseAll.Enabled,
+                    "Release-all remained available without a tray icon to recover the strip.");
+                tray.Visible = true;
+                Invoke(strip, "UpdateTrayVisibilityCommands");
+                Assert(releaseAll.Enabled,
+                    "Restoring tray access did not reenable release-all.");
+                groupMenu.Items.OfType<ToolStripMenuItem>()
+                    .Single(item => item.Text == "Include released windows again").PerformClick();
+                Pump();
+                Assert(group.Projects.Count == 2 && group.Active != null,
+                    "Released windows could not be explicitly regrouped after showing the strip.");
+
                 hide.PerformClick();
                 Pump();
-                Assert(!strip.Visible && group.Projects.Count == 1,
+                Assert(!strip.Visible && group.Projects.Count == 2,
                     "The tray exit test could not leave a managed group hidden.");
                 Project project = group.Projects[0];
                 Rectangle original = project.OriginalBounds;
@@ -662,6 +704,7 @@ namespace CodeWindowTabs
                 if (!strip.IsDisposed) strip.Dispose();
                 Pump();
                 window.Close();
+                second.Close();
                 Pump();
             }
         }
