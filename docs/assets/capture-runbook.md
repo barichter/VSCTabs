@@ -11,7 +11,7 @@ screenshot.
 
 The accepted deliverable is one `code-window-tabs-live.png` or
 `code-window-tabs-live.gif` created from an actual running, reviewed
-`CodeWindowTabs.exe`. It must show at least one visibly selected project tab and
+`VSCTabs.exe`. It must show at least one visibly selected project tab and
 a real Visual Studio Code window. A short GIF may also show tab selection or
 release/reinclude, but every frame must pass the same privacy checks.
 
@@ -48,7 +48,7 @@ the captured product.
 
 ## Compose and capture
 
-- Capture only the Code Window Tabs strip and enough of the generic editor to
+- Capture only the VSCTabs strip and enough of the generic editor to
   show what selecting a project controls.
 - Keep project labels synthetic and readable.
 - Exclude the Windows taskbar, notification area, account avatar, desktop

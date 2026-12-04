@@ -6,7 +6,7 @@ using System.Linq;
 using System.Security;
 using System.Windows.Forms;
 
-namespace CodeWindowTabs
+namespace VSCTabs
 {
     internal sealed class TabStrip : Form
     {
@@ -89,7 +89,7 @@ namespace CodeWindowTabs
             launcher.Warning = ShowRuntimeWarning;
             group.Warning = ShowRuntimeWarning;
             group.Changed = true;
-            Text = "Code Window Tabs";
+            Text = "VSCTabs";
             AutoScaleMode = AutoScaleMode.None;
             FormBorderStyle = FormBorderStyle.None;
             ShowInTaskbar = false;
@@ -178,7 +178,7 @@ namespace CodeWindowTabs
             menu.Items.Add("Include released windows again", null, delegate { group.AllowReleased(); UpdateGroup(true); });
             menu.Items.Add(new ToolStripSeparator());
             var help = new ToolStripMenuItem("Help - user guide and troubleshooting");
-            help.ToolTipText = "Open the built-in Code Window Tabs end-user guide.";
+            help.ToolTipText = "Open the built-in VSCTabs end-user guide.";
             help.Click += delegate
             {
                 suppressGroupMenuFocusRestore = true;
@@ -186,7 +186,7 @@ namespace CodeWindowTabs
             };
             menu.Items.Add(help);
             menu.Items.Add(new ToolStripSeparator());
-            menu.Items.Add(new ToolStripMenuItem("Code Window Tabs " + Application.ProductVersion) { Enabled = false });
+            menu.Items.Add(new ToolStripMenuItem("VSCTabs " + Application.ProductVersion) { Enabled = false });
             releaseAll.AccessibleName = releaseAll.Text;
             releaseAll.Click += delegate { ReleaseAllWindows(); };
             menu.Items.Add(releaseAll);
@@ -225,7 +225,7 @@ namespace CodeWindowTabs
                 RestoreProjectFocusIfOwned();
             };
 
-            trayMenu.AccessibleName = "Code Window Tabs tray menu";
+            trayMenu.AccessibleName = "VSCTabs tray menu";
             trayShow.AccessibleName = trayShow.Text;
             trayShow.ToolTipText = "Show the tab strip and restore keyboard access.";
             trayShow.Click += delegate { ShowTabStrip(); };
@@ -233,13 +233,13 @@ namespace CodeWindowTabs
             trayHide.ToolTipText = "Keep the strip hidden without releasing managed windows.";
             trayHide.Click += delegate { HideTabStrip(); };
             trayStart.AccessibleName = trayStart.Text;
-            trayStart.ToolTipText = "Start Code Window Tabs for the current Windows user.";
+            trayStart.ToolTipText = "Start VSCTabs for the current Windows user.";
             trayStart.Click += delegate { ToggleStartupRegistration(); };
             trayHelp.AccessibleName = trayHelp.Text;
-            trayHelp.ToolTipText = "Open the built-in Code Window Tabs end-user guide.";
+            trayHelp.ToolTipText = "Open the built-in VSCTabs end-user guide.";
             trayHelp.Click += delegate { OpenHelp(); };
             trayExit.AccessibleName = trayExit.Text;
-            trayExit.ToolTipText = "Exit Code Window Tabs and restore managed windows.";
+            trayExit.ToolTipText = "Exit VSCTabs and restore managed windows.";
             trayExit.Click += delegate { Close(); };
             trayMenu.Items.Add(trayShow);
             trayMenu.Items.Add(trayHide);
@@ -374,7 +374,7 @@ namespace CodeWindowTabs
                         readError;
             }
             ShowRuntimeWarning(String.IsNullOrEmpty(error)
-                ? "Code Window Tabs could not update the startup setting."
+                ? "VSCTabs could not update the startup setting."
                 : error);
         }
 
@@ -383,8 +383,8 @@ namespace CodeWindowTabs
             trayStart.Checked = enabled;
             trayStart.Enabled = true;
             trayStart.ToolTipText = enabled
-                ? "Code Window Tabs starts with Windows for the current user and opens in the tray."
-                : "Code Window Tabs does not start automatically for the current Windows user.";
+                ? "VSCTabs starts with Windows for the current user and opens in the tray."
+                : "VSCTabs does not start automatically for the current Windows user.";
         }
 
         private void MarkStartupStateUnavailable()
@@ -807,7 +807,7 @@ namespace CodeWindowTabs
             if (closing) return;
             if (warningObserver != null) warningObserver(message);
             if (!tray.Visible) return;
-            tray.ShowBalloonTip(6000, "Code Window Tabs needs attention", message, ToolTipIcon.Warning);
+            tray.ShowBalloonTip(6000, "VSCTabs needs attention", message, ToolTipIcon.Warning);
         }
 
         private void RebuildTabs()
@@ -934,7 +934,7 @@ namespace CodeWindowTabs
                 string names = string.Join(", ", failures.Take(3).Select(p => Project.Label(p.Title)).ToArray());
                 if (failures.Count > 3) names += ", and others";
                 MessageBox.Show(this,
-                    "Code Window Tabs could not confirm restoration of " + failures.Count +
+                    "VSCTabs could not confirm restoration of " + failures.Count +
                     (failures.Count == 1 ? " surviving window" : " surviving windows") +
                     " (" + names + "). The utility is exiting. Restore each window from the taskbar; " +
                     "use Alt+Space, Move or Restore if its geometry is wrong.",

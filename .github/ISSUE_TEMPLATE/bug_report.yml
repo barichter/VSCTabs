@@ -1,5 +1,5 @@
 name: Bug report
-description: Report reproducible Code Window Tabs behavior on Windows 11.
+description: Report reproducible VSCTabs behavior on Windows 11.
 title: "[Bug]: "
 labels:
   - bug
@@ -31,7 +31,7 @@ body:
   - type: input
     id: app-version
     attributes:
-      label: Code Window Tabs version
+      label: VSCTabs version
       description: The value shown in the three-dot group menu.
       placeholder: "0.2.10"
     validations:
@@ -63,7 +63,7 @@ body:
       placeholder: |
         1. Open Demo API in one VS Code window.
         2. Open Demo Docs in another window.
-        3. Start Code Window Tabs.
+        3. Start VSCTabs.
         4. Select or drag ...
     validations:
       required: true

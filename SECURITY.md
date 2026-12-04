@@ -17,7 +17,7 @@ When private reporting has been enabled and this policy is updated, a report
 should include only the non-secret information needed to reproduce and assess
 the issue:
 
-- the affected Code Window Tabs version or source commit;
+- the affected VSCTabs version or source commit;
 - Windows and Visual Studio Code version and edition;
 - monitor/DPI setup when relevant;
 - the smallest reproduction sequence;
@@ -51,7 +51,7 @@ fallback.
 
 ## Supported versions
 
-Code Window Tabs is pre-1.0 and maintained on a best-effort basis. There is no
+VSCTabs is pre-1.0 and maintained on a best-effort basis. There is no
 security-response service-level agreement.
 
 | Version | Support |

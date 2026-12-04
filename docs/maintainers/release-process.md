@@ -8,28 +8,33 @@ Public copy for users stays in [README.md](../../README.md),
 [docs/user-guide.md](../user-guide.md), and
 [docs/release-notes/v0.2.10.md](../release-notes/v0.2.10.md).
 
-## Current v0.2.10 contract
+## Current source contract and the legacy v0.2.10 release
 
-The version is 0.2.10 in:
+The frozen `v0.2.10` tag contains the historical `CodeWindowTabs.exe` artifact
+and must not be rewritten. Current source is named **VSCTabs**. Before preparing
+a new release, choose a new version and tag, add matching release notes and a
+reviewed `dist\VSCTabs.exe`, and update this process from any
+version-specific examples.
+
+The current source version is still 0.2.10 in:
 
 - `src\Program.cs` (`AssemblyVersion`, `AssemblyFileVersion`, and
   `AssemblyInformationalVersion`);
-- `src\app.manifest`; and
-- the `v0.2.10` Git tag.
+- `src\app.manifest`.
 
-The current candidate release package interface is:
+The next VSCTabs release package interface is:
 
 ```text
 artifacts\release\
-  CodeWindowTabs.exe
-  CodeWindowTabs-v0.2.10-windows.zip
+  VSCTabs.exe
+  VSCTabs-v<version>-windows.zip
   SHA256SUMS.txt
 ```
 
 The ZIP may contain only these files, with paths at the ZIP root:
 
 ```text
-CodeWindowTabs.exe
+VSCTabs.exe
 LICENSE
 README.md
 docs/user-guide.md
@@ -39,12 +44,12 @@ docs/user-guide.md
 final filename for each attached binary/archive:
 
 ```text
-<sha256>  CodeWindowTabs.exe
-<sha256>  CodeWindowTabs-v0.2.10-windows.zip
+<sha256>  VSCTabs.exe
+<sha256>  VSCTabs-v<version>-windows.zip
 ```
 
 The executable attached separately and the executable inside the ZIP must be
-byte-identical to the reviewed `dist\CodeWindowTabs.exe`. The release manifest is
+byte-identical to the reviewed `dist\VSCTabs.exe`. The release manifest is
 hashed after packaging and, if signing is approved, after signature
 verification. It is not included in the ZIP or hashed as an attached
 binary/archive.
@@ -59,12 +64,12 @@ binary/archive.
       tests.
 - [ ] Run `git diff --check` and review the entire release diff.
 - [ ] Confirm `src\Program.cs`, `src\app.manifest`, release notes, the tag, and
-      package filenames all report `v0.2.10`.
+      package filenames all report the same new `v<version>`.
 - [ ] Build twice from clean source with the release tooling and require the
       independently verified outputs to match. Record reproducibility only if
       this gate succeeds; do not claim it from an unverified assumption.
 - [ ] Confirm `dist\SHA256SUMS.txt` verifies the exact reviewed
-      `dist\CodeWindowTabs.exe`.
+      `dist\VSCTabs.exe`.
 - [ ] Confirm the release ZIP allowlist exactly; reject extra binaries, paths,
       IDE state, logs, signing material, secrets, or machine-specific files.
 - [ ] Complete or explicitly accept residual-risk live Windows checks from
@@ -76,19 +81,19 @@ For any completed package at the final contract path, review:
 
 ```powershell
 Get-ChildItem .\artifacts\release -File
-Get-FileHash .\artifacts\release\CodeWindowTabs.exe -Algorithm SHA256
-Get-FileHash .\artifacts\release\CodeWindowTabs-v0.2.10-windows.zip -Algorithm SHA256
+Get-FileHash .\artifacts\release\VSCTabs.exe -Algorithm SHA256
+Get-FileHash .\artifacts\release\VSCTabs-v<version>-windows.zip -Algorithm SHA256
 Get-Content .\artifacts\release\SHA256SUMS.txt
-(Get-Item .\artifacts\release\CodeWindowTabs.exe).VersionInfo | `
+(Get-Item .\artifacts\release\VSCTabs.exe).VersionInfo | `
   Select-Object FileVersion, ProductVersion
-Get-AuthenticodeSignature .\artifacts\release\CodeWindowTabs.exe
+Get-AuthenticodeSignature .\artifacts\release\VSCTabs.exe
 ```
 
 Inspect the ZIP without publishing it:
 
 ```powershell
 Expand-Archive -LiteralPath `
-  .\artifacts\release\CodeWindowTabs-v0.2.10-windows.zip `
+  .\artifacts\release\VSCTabs-v<version>-windows.zip `
   -DestinationPath .\artifacts\release\inspect
 Get-ChildItem .\artifacts\release\inspect -Recurse -File |
   Select-Object FullName, Length
@@ -122,7 +127,7 @@ If signing is later approved:
    Authenticode policy with:
 
    ```cmd
-   signtool verify /pa /v "artifacts\release\CodeWindowTabs.exe"
+   signtool verify /pa /v "artifacts\release\VSCTabs.exe"
    ```
 
 5. Package only after signing succeeds, because Authenticode changes the
@@ -168,7 +173,7 @@ Prepare this copy for review; do not apply it to GitHub in this task.
 - **Repository image:** no change until privacy and brand review approve the
   candidate.
 
-## Draft release
+## Legacy v0.2.10 draft release
 
 - [ ] Confirm that the `v0.2.10` tag exists at the reviewed commit.
 - [ ] Confirm there is no unexpected existing GitHub Release or asset with that

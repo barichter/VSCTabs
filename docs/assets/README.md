@@ -28,7 +28,7 @@ manifest with:
 
 - exact file name, dimensions, format, byte hash, and capture date;
 - the release tag/commit and executable SHA-256 used;
-- Windows 11, Visual Studio Code, and Code Window Tabs versions;
+- Windows 11, Visual Studio Code, and VSCTabs versions;
 - tested Stable/Insiders or synthetic-window context;
 - the captured scenario and any motion shown; and
 - privacy, crop, metadata, and independent review results.

@@ -1,6 +1,6 @@
-# Code Window Tabs User Guide
+# VSCTabs User Guide
 
-Code Window Tabs gives open Visual Studio Code project windows one shared tab
+VSCTabs gives open Visual Studio Code project windows one shared tab
 strip. Each tab represents a live VS Code window, so selecting it brings that
 project's editor, Explorer, terminal, and chat into view without merging or
 changing the project.
@@ -17,7 +17,7 @@ in [README.md](../README.md).
 - Use an interactive Windows 11 desktop.
 - Open project folders in separate Visual Studio Code or Visual Studio Code
   Insiders windows.
-- You can start Code Window Tabs before or after opening VS Code.
+- You can start VSCTabs before or after opening VS Code.
 
 Eligible windows normally appear in the strip within about one second.
 
@@ -68,7 +68,7 @@ downloaded files is not acceptable.
 | Minimize a group | Minimize the visible VS Code window. Restore it from the Windows taskbar to bring the strip back. |
 | Open another project | Click **+**, choose a VS Code edition, then select **New Window** or **Open Folder...**. |
 | Release one project | Right-click its tab and choose **Release this window**. The window becomes independent. |
-| Release all projects | Choose **Release all windows** from the three-dot menu. The windows become independent and the strip disappears; Code Window Tabs stays in the tray. |
+| Release all projects | Choose **Release all windows** from the three-dot menu. The windows become independent and the strip disappears; VSCTabs stays in the tray. |
 | Bring released projects back | Open the three-dot menu and choose **Include released windows again**. |
 | Hide the strip | Right-click the tray icon and choose **Hide tab strip**. Managed windows remain grouped. |
 | Show the strip | Double-click the tray icon, or choose **Show tab strip** from its menu. |
@@ -87,7 +87,7 @@ changing your selection or reading position.
 
 ## Tray operation and optional Windows startup
 
-Right-click the Code Window Tabs notification-area icon for a dedicated tray menu
+Right-click the VSCTabs notification-area icon for a dedicated tray menu
 with **Show tab strip**, **Hide tab strip**, **Start with Windows (in tray)**,
 **Help**, and **Exit and release all windows**. Double-clicking the icon also
 restores the strip. Hiding is not exiting: managed group state is retained, window
@@ -96,25 +96,25 @@ hidden. The strip stays hidden until you show it again.
 
 To make every managed window independent instead, choose **Release all windows**
 from the three-dot menu. This restores the windows and hides the strip without
-quitting Code Window Tabs or removing its tray icon. Released windows stay excluded from
+quitting VSCTabs or removing its tray icon. Released windows stay excluded from
 discovery. To regroup them, show the strip from the tray, then choose
 **Include released windows again**. Release-all is available only with tray
 access enabled so the hidden strip always has a route back. To quit the utility,
 use **Exit and release all windows** in the tray menu.
 
 **Start with Windows (in tray)** is a checked, opt-in setting and is off by
-default. Enabling it writes one `Code Window Tabs` value under
+default. Enabling it writes one `VSCTabs` value under
 `HKCU\Software\Microsoft\Windows\CurrentVersion\Run` for the current Windows
 user. The value contains only the quoted current executable path and an internal
 tray-start switch. This setting does not use an installer, Task Scheduler,
 service, elevation, machine-wide registry key, network access, or another
 application's startup entry.
 
-When Windows launches that entry, Code Window Tabs runs normally with its strip
+When Windows launches that entry, VSCTabs runs normally with its strip
 hidden and its notification-area icon visible. This is ordinary optional startup,
 not concealment from Windows. To disable it, reopen the tray menu and uncheck
 **Start with Windows (in tray)**. If the executable moved, turn the setting off
-and on again to replace Code Window Tabs' own command with the new path. Read or
+and on again to replace VSCTabs' own command with the new path. Read or
 write failures are reported, and a failed operation does not mark the setting as
 successfully changed.
 
@@ -130,7 +130,7 @@ locations. Each edition offers:
 Choose **Choose custom VS Code executable...** for a portable or nonstandard
 installation. Only an existing, accessible Windows `.exe` is accepted. Selected
 custom executable paths are stored in the current user's
-`HKCU\Software\CodeWindowTabs` registry key.
+`HKCU\Software\VSCTabs` registry key.
 
 The executable is handed directly to Windows for launching. If that VS Code
 edition is already running, VS Code may reuse its existing process.
@@ -151,12 +151,12 @@ telemetry, or use the network.
 
 ## Privacy and stored data
 
-Code Window Tabs reads current-user process and top-level window state in memory
+VSCTabs reads current-user process and top-level window state in memory
 to identify eligible VS Code windows. It does not transmit window or project
 data. If you choose a custom VS Code executable, only that executable's path is
 saved in the current-user registry key described above. Project files and
-folder contents are not stored by Code Window Tabs. If you opt into Windows
-startup, the current user's Run value stores only the quoted Code Window Tabs
+folder contents are not stored by VSCTabs. If you opt into Windows
+startup, the current user's Run value stores only the quoted VSCTabs
 executable command line described above; nothing is written for startup by
 default.
 
@@ -165,7 +165,7 @@ default.
 Close a project with its normal VS Code close button. VS Code continues to handle
 its save prompts.
 
-If Code Window Tabs exits unexpectedly, your VS Code processes remain
+If VSCTabs exits unexpectedly, your VS Code processes remain
 independent. Restore each project from the Windows taskbar and start the utility
 again to create a new group.
 
@@ -180,10 +180,10 @@ the affected window's taskbar menu, or press Alt+Space and choose **Move** or
 
 1. Open project folders in separate VS Code top-level windows.
 2. Wait a few seconds for discovery.
-3. Confirm that VS Code and Code Window Tabs run as the same Windows user on
+3. Confirm that VS Code and VSCTabs run as the same Windows user on
    the current visible desktop.
 4. Restore any minimized VS Code project once from the taskbar.
-5. Restart Code Window Tabs and let it discover a fresh group.
+5. Restart VSCTabs and let it discover a fresh group.
 
 ### A VS Code window behaves independently
 
@@ -208,8 +208,8 @@ top-level windows in supported locations are guaranteed to be discovered.
 
 ### Help does not open
 
-Help is built into Code Window Tabs and does not need a browser or network
-connection. If the popup is behind another window, bring Code Window Tabs or
+Help is built into VSCTabs and does not need a browser or network
+connection. If the popup is behind another window, bring VSCTabs or
 VS Code forward and retry. If it still does not appear, exit from the tray and
 relaunch.
 

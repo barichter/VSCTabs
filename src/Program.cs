@@ -3,13 +3,14 @@ using System.Reflection;
 using System.Threading;
 using System.Windows.Forms;
 
-[assembly: AssemblyTitle("Code Window Tabs")]
+[assembly: AssemblyTitle("VSCTabs")]
+[assembly: AssemblyProduct("VSCTabs")]
 [assembly: AssemblyDescription("Group live Visual Studio Code project windows on Windows")]
 [assembly: AssemblyVersion("0.2.10.0")]
 [assembly: AssemblyFileVersion("0.2.10.0")]
 [assembly: AssemblyInformationalVersion("0.2.10")]
 
-namespace CodeWindowTabs
+namespace VSCTabs
 {
     internal static class Program
     {
@@ -17,9 +18,12 @@ namespace CodeWindowTabs
         private static void Main(string[] args)
         {
             bool first;
-            using (var instance = new Mutex(true, @"Local\CodeWindowTabs-9AC3910A", out first))
+            bool legacyFirst;
+            using (var legacyInstance = new Mutex(true,
+                @"Local\CodeWindowTabs-9AC3910A", out legacyFirst))
+            using (var instance = new Mutex(true, @"Local\VSCTabs-9AC3910A", out first))
             {
-                if (!first) return;
+                if (!first || !legacyFirst) return;
                 Application.EnableVisualStyles();
                 Application.SetCompatibleTextRenderingDefault(false);
                 VsCodeLauncher launcher = VsCodeLauncher.CreateDefault();

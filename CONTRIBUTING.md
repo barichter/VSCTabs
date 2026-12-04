@@ -1,6 +1,6 @@
 # Contributing
 
-Code Window Tabs is intentionally a small, dependency-free Windows utility. Keep
+VSCTabs is intentionally a small, dependency-free Windows utility. Keep
 changes focused, preserve its .NET Framework 4.x and Windows 11 behavior, and do
 not add NuGet or other runtime dependencies without a clear project-level need.
 
@@ -28,7 +28,7 @@ build.cmd
 test.cmd
 ```
 
-`build.cmd` writes `artifacts\CodeWindowTabs.exe`. `test.cmd` compiles and runs
+`build.cmd` writes `artifacts\VSCTabs.exe`. `test.cmd` compiles and runs
 disposable native-window harnesses, then removes their executables. Both scripts
 use warning level 4 and preserve older `csc.exe` compatibility.
 
@@ -52,8 +52,9 @@ real user configuration.
 - Add or update focused native-window tests when behavior changes.
 - Keep scripts relative to the repository root. Do not commit generated
   executables, tests, ZIP files, IDE state, or files under `artifacts\`. The sole
-  reviewed release-binary exception is `dist\CodeWindowTabs.exe`, updated
-  together with `dist\SHA256SUMS.txt`.
+  reviewed release binaries are `dist\CodeWindowTabs.exe` for the legacy
+  `v0.2.10` artifact and `dist\VSCTabs.exe` for a future VSCTabs release, each
+  updated together with `dist\SHA256SUMS.txt`.
 - Remove machine-specific absolute paths and sensitive data from code, docs,
   logs, media, and issue attachments.
 - Never commit `.pfx`, `.p12`, `.snk`, `.key`, private keys, passwords, access
@@ -78,7 +79,7 @@ projects.
 
 Use the repository's issue forms. For a bug report, include:
 
-- Code Window Tabs, Windows, and VS Code versions;
+- VSCTabs, Windows, and VS Code versions;
 - Stable or Insiders edition;
 - monitor count, arrangement, and display scaling;
 - expected and actual behavior; and

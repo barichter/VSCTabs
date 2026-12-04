@@ -5,7 +5,7 @@ using System.Linq;
 using System.Threading;
 using System.Windows.Forms;
 
-namespace CodeWindowTabs
+namespace VSCTabs
 {
     internal static class ProjectGroupTests
     {
@@ -18,7 +18,7 @@ namespace CodeWindowTabs
             Application.SetCompatibleTextRenderingDefault(false);
             Run("group discovery, switching, release, reinclude, geometry, and restoration", TestGroupLifecycle);
             Run("failed placement preserves the valid group state and warning is deduplicated", TestFailedPlacement);
-            if (failures == 0) Console.WriteLine("All Code Window Tabs tests passed.");
+            if (failures == 0) Console.WriteLine("All VSCTabs tests passed.");
             else Console.Error.WriteLine(failures + " test group(s) failed.");
             return failures == 0 ? 0 : 1;
         }

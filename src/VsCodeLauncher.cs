@@ -6,7 +6,7 @@ using System.IO;
 using System.Linq;
 using System.Text;
 
-namespace CodeWindowTabs
+namespace VSCTabs
 {
     internal enum VsCodeEditionKind
     {
@@ -37,19 +37,25 @@ namespace CodeWindowTabs
 
     internal sealed class CurrentUserVsCodeExecutableStore : IVsCodeExecutableStore
     {
-        private const string KeyPath = @"Software\CodeWindowTabs";
+        private const string KeyPath = @"Software\VSCTabs";
+        private const string LegacyKeyPath = @"Software\CodeWindowTabs";
         private const string ValueName = "CustomVsCodeExecutables";
 
         public string[] Load()
         {
-            using (RegistryKey key = Registry.CurrentUser.OpenSubKey(KeyPath, false))
+            object value = ReadValue(KeyPath);
+            if (value == null) value = ReadValue(LegacyKeyPath);
+            var values = value as string[];
+            if (values != null) return values;
+            var single = value as string;
+            return single == null ? new string[0] : new[] { single };
+        }
+
+        private static object ReadValue(string keyPath)
+        {
+            using (RegistryKey key = Registry.CurrentUser.OpenSubKey(keyPath, false))
             {
-                if (key == null) return new string[0];
-                object value = key.GetValue(ValueName);
-                var values = value as string[];
-                if (values != null) return values;
-                var single = value as string;
-                return single == null ? new string[0] : new[] { single };
+                return key == null ? null : key.GetValue(ValueName);
             }
         }
 
@@ -58,12 +64,19 @@ namespace CodeWindowTabs
             if (paths == null) throw new ArgumentNullException("paths");
             if (paths.Length == 0)
             {
-                using (RegistryKey key = Registry.CurrentUser.OpenSubKey(KeyPath, true))
-                    if (key != null) key.DeleteValue(ValueName, false);
+                DeleteValue(KeyPath);
+                DeleteValue(LegacyKeyPath);
                 return;
             }
             using (RegistryKey key = Registry.CurrentUser.CreateSubKey(KeyPath))
                 key.SetValue(ValueName, paths, RegistryValueKind.MultiString);
+            DeleteValue(LegacyKeyPath);
+        }
+
+        private static void DeleteValue(string keyPath)
+        {
+            using (RegistryKey key = Registry.CurrentUser.OpenSubKey(keyPath, true))
+                if (key != null) key.DeleteValue(ValueName, false);
         }
     }
 
@@ -149,7 +162,7 @@ namespace CodeWindowTabs
                 catch (Exception)
                 {
                     configurationWarning =
-                        "Code Window Tabs could not remove unavailable custom VS Code paths from your settings.";
+                        "VSCTabs could not remove unavailable custom VS Code paths from your settings.";
                 }
             }
             ReportConfigurationWarning();
@@ -393,7 +406,7 @@ namespace CodeWindowTabs
             catch (Exception)
             {
                 configurationWarning =
-                    "Code Window Tabs could not read its custom VS Code executable settings.";
+                    "VSCTabs could not read its custom VS Code executable settings.";
             }
         }
 

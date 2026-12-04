@@ -4,7 +4,7 @@ using System.IO;
 using System.Security;
 using System.Text;
 
-namespace CodeWindowTabs
+namespace VSCTabs
 {
     internal static class StartupArguments
     {
@@ -30,7 +30,8 @@ namespace CodeWindowTabs
     internal sealed class CurrentUserStartupRegistrationStore : IStartupRegistrationStore
     {
         private const string KeyPath = @"Software\Microsoft\Windows\CurrentVersion\Run";
-        private const string ValueName = "Code Window Tabs";
+        private const string ValueName = "VSCTabs";
+        private const string LegacyValueName = "Code Window Tabs";
 
         public bool TryRead(out string commandLine, out string error)
         {
@@ -43,11 +44,14 @@ namespace CodeWindowTabs
                     if (key == null) return true;
                     object value = key.GetValue(ValueName, null,
                         RegistryValueOptions.DoNotExpandEnvironmentNames);
+                    if (value == null)
+                        value = key.GetValue(LegacyValueName, null,
+                            RegistryValueOptions.DoNotExpandEnvironmentNames);
                     if (value == null) return true;
                     commandLine = value as string;
                     if (commandLine == null)
                     {
-                        error = "The Code Window Tabs startup entry cannot be read because " +
+                        error = "The VSCTabs startup entry cannot be read because " +
                             "it is not a text registry value.";
                         return false;
                     }
@@ -56,17 +60,17 @@ namespace CodeWindowTabs
             }
             catch (UnauthorizedAccessException)
             {
-                error = "Code Window Tabs could not read the startup setting for the " +
+                error = "VSCTabs could not read the startup setting for the " +
                     "current Windows user because access was denied.";
             }
             catch (SecurityException)
             {
-                error = "Code Window Tabs could not read the startup setting for the " +
+                error = "VSCTabs could not read the startup setting for the " +
                     "current Windows user because Windows rejected registry access.";
             }
             catch (IOException)
             {
-                error = "Code Window Tabs could not read the startup setting for the " +
+                error = "VSCTabs could not read the startup setting for the " +
                     "current Windows user because of a registry I/O failure.";
             }
             return false;
@@ -83,27 +87,28 @@ namespace CodeWindowTabs
                 {
                     if (key == null)
                     {
-                        error = "Code Window Tabs could not open the current Windows user's " +
+                        error = "VSCTabs could not open the current Windows user's " +
                             "startup settings for writing.";
                         return false;
                     }
                     key.SetValue(ValueName, commandLine, RegistryValueKind.String);
+                    key.DeleteValue(LegacyValueName, false);
                     return true;
                 }
             }
             catch (UnauthorizedAccessException)
             {
-                error = "Code Window Tabs could not enable startup for the current Windows " +
+                error = "VSCTabs could not enable startup for the current Windows " +
                     "user because access was denied. The setting was not marked enabled.";
             }
             catch (SecurityException)
             {
-                error = "Code Window Tabs could not enable startup for the current Windows " +
+                error = "VSCTabs could not enable startup for the current Windows " +
                     "user because Windows rejected registry access.";
             }
             catch (IOException)
             {
-                error = "Code Window Tabs could not enable startup for the current Windows " +
+                error = "VSCTabs could not enable startup for the current Windows " +
                     "user because of a registry I/O failure.";
             }
             return false;
@@ -116,23 +121,27 @@ namespace CodeWindowTabs
             {
                 using (RegistryKey key = Registry.CurrentUser.OpenSubKey(KeyPath, true))
                 {
-                    if (key != null) key.DeleteValue(ValueName, false);
+                    if (key != null)
+                    {
+                        key.DeleteValue(ValueName, false);
+                        key.DeleteValue(LegacyValueName, false);
+                    }
                 }
                 return true;
             }
             catch (UnauthorizedAccessException)
             {
-                error = "Code Window Tabs could not disable startup for the current Windows " +
+                error = "VSCTabs could not disable startup for the current Windows " +
                     "user because access was denied. The existing setting may still be enabled.";
             }
             catch (SecurityException)
             {
-                error = "Code Window Tabs could not disable startup for the current Windows " +
+                error = "VSCTabs could not disable startup for the current Windows " +
                     "user because Windows rejected registry access.";
             }
             catch (IOException)
             {
-                error = "Code Window Tabs could not disable startup for the current Windows " +
+                error = "VSCTabs could not disable startup for the current Windows " +
                     "user because of a registry I/O failure.";
             }
             return false;

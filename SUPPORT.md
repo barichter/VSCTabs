@@ -1,6 +1,6 @@
 # Support
 
-Code Window Tabs is a pre-1.0 utility maintained on a best-effort basis. There is
+VSCTabs is a pre-1.0 utility maintained on a best-effort basis. There is
 no paid support, uptime commitment, response-time target, or guarantee that a
 configuration will be covered.
 
@@ -25,7 +25,7 @@ configuration-specific testing rather than promise a fix.
 1. Read the [user guide](docs/user-guide.md) and recovery steps.
 2. Confirm that your downloaded ZIP passed the
    `SHA256SUMS.txt` verification procedure.
-3. Restart Code Window Tabs and reproduce the problem with two synthetic or
+3. Restart VSCTabs and reproduce the problem with two synthetic or
    non-sensitive VS Code windows.
 4. Check whether the affected window was intentionally released.
 
@@ -36,7 +36,7 @@ that does not expose credentials or sensitive project information.
 
 ## Safe details to include
 
-- Code Window Tabs version;
+- VSCTabs version;
 - Windows 11 version and build;
 - Visual Studio Code version and Stable/Insiders edition;
 - monitor count, arrangement, resolution, and scaling percentages;

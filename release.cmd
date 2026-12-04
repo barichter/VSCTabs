@@ -246,9 +246,9 @@ try {
         'LICENSE',
         'README.md',
         'docs\user-guide.md',
-        'dist\CodeWindowTabs.exe',
+        'dist\VSCTabs.exe',
         'dist\SHA256SUMS.txt',
-        'artifacts\CodeWindowTabs.exe'
+        'artifacts\VSCTabs.exe'
     )
     foreach ($relative in $required) {
         if (-not (Test-Path -LiteralPath (Join-Path $root $relative) -PathType Leaf)) {
@@ -365,22 +365,22 @@ try {
         }
     }
 
-    $distExe = Join-Path $root 'dist\CodeWindowTabs.exe'
+    $distExe = Join-Path $root 'dist\VSCTabs.exe'
     $distManifest = Join-Path $root 'dist\SHA256SUMS.txt'
-    $builtExe = Join-Path $root 'artifacts\CodeWindowTabs.exe'
+    $builtExe = Join-Path $root 'artifacts\VSCTabs.exe'
     $manifestEntries = @(
         Get-Content -LiteralPath $distManifest |
-            Where-Object { $_ -match '^[0-9A-Fa-f]{64}\s+\*?CodeWindowTabs\.exe\s*$' }
+            Where-Object { $_ -match '^[0-9A-Fa-f]{64}\s+\*?VSCTabs\.exe\s*$' }
     )
     if ($manifestEntries.Count -ne 1) {
-        throw 'dist\SHA256SUMS.txt must contain exactly one checksum entry for CodeWindowTabs.exe.'
+        throw 'dist\SHA256SUMS.txt must contain exactly one checksum entry for VSCTabs.exe.'
     }
 
     $expectedDistHash = ($manifestEntries[0] -split '\s+', 2)[0].ToUpperInvariant()
     $actualDistHash = Get-Sha256 $distExe
     if ($actualDistHash -cne $expectedDistHash) {
         throw (
-            'dist\CodeWindowTabs.exe does not match dist\SHA256SUMS.txt: expected {0}, got {1}.' -f
+            'dist\VSCTabs.exe does not match dist\SHA256SUMS.txt: expected {0}, got {1}.' -f
             $expectedDistHash,
             $actualDistHash
         )
@@ -392,15 +392,15 @@ try {
 
     $releaseDirectory = Join-Path $root 'artifacts\release'
     New-Item -ItemType Directory -Path $releaseDirectory -Force | Out-Null
-    $stagedExe = Join-Path $releaseDirectory 'CodeWindowTabs.exe'
+    $stagedExe = Join-Path $releaseDirectory 'VSCTabs.exe'
     [IO.File]::Copy($builtExe, $stagedExe, $true)
     Assert-SameBytes $stagedExe $distExe
     Assert-Unsigned $stagedExe
 
-    $archivePath = Join-Path $releaseDirectory ('CodeWindowTabs-v' + $version + '-windows.zip')
+    $archivePath = Join-Path $releaseDirectory ('VSCTabs-v' + $version + '-windows.zip')
     Add-Type -AssemblyName System.IO.Compression
     $zipEntries = @(
-        [pscustomobject]@{ Name = 'CodeWindowTabs.exe'; Path = $stagedExe },
+        [pscustomobject]@{ Name = 'VSCTabs.exe'; Path = $stagedExe },
         [pscustomobject]@{ Name = 'LICENSE'; Path = (Join-Path $root 'LICENSE') },
         [pscustomobject]@{ Name = 'README.md'; Path = (Join-Path $root 'README.md') },
         [pscustomobject]@{ Name = 'docs/user-guide.md'; Path = (Join-Path $root 'docs\user-guide.md') }
@@ -491,7 +491,7 @@ try {
     }
 
     $hashLines = @(
-        ((Get-Sha256 $stagedExe) + '  CodeWindowTabs.exe'),
+        ((Get-Sha256 $stagedExe) + '  VSCTabs.exe'),
         (
             (Get-Sha256 $archivePath) + '  ' +
             [IO.Path]::GetFileName($archivePath)
@@ -510,8 +510,8 @@ try {
             ForEach-Object { $_.Name }
     )
     $expectedFiles = @(
-        ('CodeWindowTabs-v' + $version + '-windows.zip'),
-        'CodeWindowTabs.exe',
+        ('VSCTabs-v' + $version + '-windows.zip'),
+        'VSCTabs.exe',
         'SHA256SUMS.txt'
     ) | Sort-Object
     if (($stagedFiles -join [char]10) -cne ($expectedFiles -join [char]10)) {
@@ -522,7 +522,7 @@ try {
     Write-Host (
         'SHA256 ' +
         (Get-Sha256 $stagedExe) +
-        '  CodeWindowTabs.exe'
+        '  VSCTabs.exe'
     )
     Write-Host (
         'SHA256 ' +

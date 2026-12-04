@@ -359,13 +359,13 @@ function Assert-SignatureState
     )
 
     Require-File $Path 'executable for Authenticode verification'
-    if (-not ('CodeWindowTabsReleaseTrust' -as [type]))
+    if (-not ('VSCTabsReleaseTrust' -as [type]))
     {
         $trustType = @'
 using System;
 using System.Runtime.InteropServices;
 
-public static class CodeWindowTabsReleaseTrust
+public static class VSCTabsReleaseTrust
 {
     [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
     private sealed class WinTrustFileInfo
@@ -452,7 +452,7 @@ public static class CodeWindowTabsReleaseTrust
         }
     }
 
-    $result = [uint32][CodeWindowTabsReleaseTrust]::Verify($Path)
+    $result = [uint32][VSCTabsReleaseTrust]::Verify($Path)
     if ($result -eq 0)
     {
         $status = 'Valid'
@@ -723,7 +723,7 @@ try
     $cleanBuildScript = Join-Path $workRoot 'build.cmd'
     $cleanTestScript = Join-Path $workRoot 'test.cmd'
     $cleanOutputRoot = Join-Path $workRoot 'artifacts'
-    $cleanExecutable = Join-Path $cleanOutputRoot 'CodeWindowTabs.exe'
+    $cleanExecutable = Join-Path $cleanOutputRoot 'VSCTabs.exe'
 
     if ([IO.Directory]::Exists($cleanOutputRoot))
     {
@@ -746,8 +746,8 @@ try
     Write-Check ("Deterministic clean builds: {0}." -f $buildHash2)
 
     Invoke-CommandScript $cleanTestScript 'test.cmd'
-    $testTemporary1 = Join-Path $cleanOutputRoot 'CodeWindowTabs.Tests.build.exe'
-    $testTemporary2 = Join-Path $cleanOutputRoot 'CodeWindowTabs.FeatureTests.build.exe'
+    $testTemporary1 = Join-Path $cleanOutputRoot 'VSCTabs.Tests.build.exe'
+    $testTemporary2 = Join-Path $cleanOutputRoot 'VSCTabs.FeatureTests.build.exe'
     if ([IO.File]::Exists($testTemporary1) -or [IO.File]::Exists($testTemporary2))
     {
         Fail-Verification 'test.cmd left a temporary test executable behind.'
@@ -755,16 +755,16 @@ try
     Write-Check 'Native-window tests passed and temporary executables were removed.'
 
     $distRoot = Join-Path $root 'dist'
-    $distExecutable = Join-Path $distRoot 'CodeWindowTabs.exe'
+    $distExecutable = Join-Path $distRoot 'VSCTabs.exe'
     $distManifest = Join-Path $distRoot 'SHA256SUMS.txt'
-    Assert-Manifest $distManifest @('CodeWindowTabs.exe') $distRoot
+    Assert-Manifest $distManifest @('VSCTabs.exe') $distRoot
     Assert-PeVersion $distExecutable $expectedFileVersion $informationalVersion
     Assert-SignatureState $distExecutable $signatureMode
     $distHash = Get-Sha256 $distExecutable
     $distPayloadHash = Get-CanonicalPeHash $distExecutable
     if (($signatureMode -ceq 'unsigned' -and $distHash -cne $buildHash2) -or $distPayloadHash -cne $canonicalBuildHash2)
     {
-        Fail-Verification ("Stale reviewed executable: dist\CodeWindowTabs.exe raw SHA-256 is {0}, canonical PE payload is {1}, clean build payload is {2}." -f $distHash, $distPayloadHash, $canonicalBuildHash2)
+        Fail-Verification ("Stale reviewed executable: dist\VSCTabs.exe raw SHA-256 is {0}, canonical PE payload is {1}, clean build payload is {2}." -f $distHash, $distPayloadHash, $canonicalBuildHash2)
     }
     Write-Check ("Reviewed dist executable: version {0}, SHA-256 {1}, Authenticode {2}." -f $informationalVersion, $distHash, $signatureMode)
 
@@ -774,8 +774,8 @@ try
         Fail-Verification ("Missing release package directory: {0}. Run the release packaging command, then retry this gate." -f $releaseRoot)
     }
 
-    $archiveName = 'CodeWindowTabs-v{0}-windows.zip' -f $informationalVersion
-    $releaseNames = @('CodeWindowTabs.exe', $archiveName, 'SHA256SUMS.txt')
+    $archiveName = 'VSCTabs-v{0}-windows.zip' -f $informationalVersion
+    $releaseNames = @('VSCTabs.exe', $archiveName, 'SHA256SUMS.txt')
     $releaseItems = @(Get-ChildItem -LiteralPath $releaseRoot -Force)
     foreach ($item in $releaseItems)
     {
@@ -805,10 +805,10 @@ try
     }
     Write-Check 'Release directory exact allowlist passed.'
 
-    $releaseExecutable = Join-Path $releaseRoot 'CodeWindowTabs.exe'
+    $releaseExecutable = Join-Path $releaseRoot 'VSCTabs.exe'
     $releaseArchive = Join-Path $releaseRoot $archiveName
     $releaseManifest = Join-Path $releaseRoot 'SHA256SUMS.txt'
-    Assert-Manifest $releaseManifest @('CodeWindowTabs.exe', $archiveName) $releaseRoot
+    Assert-Manifest $releaseManifest @('VSCTabs.exe', $archiveName) $releaseRoot
     $releaseHash = Get-Sha256 $releaseExecutable
     $archiveHash = Get-Sha256 $releaseArchive
     if ($releaseHash -cne $distHash)
@@ -825,7 +825,7 @@ try
     Write-Check ("Release hashes passed: executable {0}; archive {1}." -f $releaseHash, $archiveHash)
 
     Add-Type -AssemblyName System.IO.Compression.FileSystem
-    $expectedZipNames = @('CodeWindowTabs.exe', 'LICENSE', 'README.md', 'docs/user-guide.md')
+    $expectedZipNames = @('VSCTabs.exe', 'LICENSE', 'README.md', 'docs/user-guide.md')
     $archive = $null
     $entryBytes = @{}
     try
@@ -878,7 +878,7 @@ try
     $sha = [Security.Cryptography.SHA256]::Create()
     try
     {
-        $zipExecutableHash = [BitConverter]::ToString($sha.ComputeHash($entryBytes['CodeWindowTabs.exe'])).Replace('-', '')
+        $zipExecutableHash = [BitConverter]::ToString($sha.ComputeHash($entryBytes['VSCTabs.exe'])).Replace('-', '')
         if ($zipExecutableHash -cne $releaseHash)
         {
             Fail-Verification ("ZIP executable mismatch: archived executable is {0}, staged executable is {1}." -f $zipExecutableHash, $releaseHash)

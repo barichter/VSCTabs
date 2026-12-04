@@ -7,8 +7,8 @@ if errorlevel 1 (
   popd
   exit /b 1
 )
-set "temporary=artifacts\CodeWindowTabs.Tests.build.exe"
-set "featureTemporary=artifacts\CodeWindowTabs.FeatureTests.build.exe"
+set "temporary=artifacts\VSCTabs.Tests.build.exe"
+set "featureTemporary=artifacts\VSCTabs.FeatureTests.build.exe"
 if exist "%temporary%" del /q "%temporary%" >nul 2>&1
 if exist "%featureTemporary%" del /q "%featureTemporary%" >nul 2>&1
 set "compiler=%SystemRoot%\Microsoft.NET\Framework64\v4.0.30319\csc.exe"
@@ -29,7 +29,7 @@ if errorlevel 1 (
 set "testResult=%errorlevel%"
 del /q "%temporary%" >nul 2>&1
 if not "%testResult%"=="0" (
-  echo Code Window Tabs tests failed.
+  echo VSCTabs tests failed.
   popd
   exit /b %testResult%
 )
@@ -44,10 +44,10 @@ if errorlevel 1 (
 set "testResult=%errorlevel%"
 del /q "%featureTemporary%" >nul 2>&1
 if not "%testResult%"=="0" (
-  echo Code Window Tabs feature tests failed.
+  echo VSCTabs feature tests failed.
   popd
   exit /b %testResult%
 )
-echo Code Window Tabs tests passed.
+echo VSCTabs tests passed.
 popd
 exit /b 0

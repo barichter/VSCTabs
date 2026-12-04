@@ -1,7 +1,7 @@
 using System;
 using System.Drawing;
 
-namespace CodeWindowTabs
+namespace VSCTabs
 {
     internal sealed class DragGesture
     {

@@ -9,7 +9,7 @@ using System.Runtime.InteropServices;
 using System.Threading;
 using System.Windows.Forms;
 
-namespace CodeWindowTabs
+namespace VSCTabs
 {
     internal static class InteractionTests
     {
@@ -47,7 +47,7 @@ namespace CodeWindowTabs
             Run("plus button opens the detected-edition launch menu", TestNewWindowButton);
             Run("window location monitor delivers active-window movement events",
                 TestWindowLocationMonitor);
-            if (failures == 0) Console.WriteLine("All Code Window Tabs feature tests passed.");
+            if (failures == 0) Console.WriteLine("All VSCTabs feature tests passed.");
             else Console.Error.WriteLine(failures + " feature test group(s) failed.");
             return failures == 0 ? 0 : 1;
         }
@@ -434,13 +434,13 @@ namespace CodeWindowTabs
                 }),
                 "The tray startup switch was not recognized independently of case or position.");
 
-            string executable = @"C:\Program Files\Code Window Tabs\CodeWindowTabs.exe";
-            string expected = "\"C:\\Program Files\\Code Window Tabs\\CodeWindowTabs.exe\" " +
+            string executable = @"C:\Program Files\VSCTabs\VSCTabs.exe";
+            string expected = "\"C:\\Program Files\\VSCTabs\\VSCTabs.exe\" " +
                 StartupArguments.TraySwitch;
             Assert(StartupRegistration.BuildCommandLine(executable) == expected,
                 "The startup command did not quote the executable path and append the tray switch.");
-            Assert(StartupRegistration.BuildCommandLine(@"C:\Portable\CodeWindowTabs.exe") ==
-                "\"C:\\Portable\\CodeWindowTabs.exe\" --tray",
+            Assert(StartupRegistration.BuildCommandLine(@"C:\Portable\VSCTabs.exe") ==
+                "\"C:\\Portable\\VSCTabs.exe\" --tray",
                 "A path without spaces did not produce a deterministic startup command.");
             Assert(StartupRegistration.QuoteArgument(@"C:\Portable\") ==
                 "\"C:\\Portable\\\\\"",
@@ -467,10 +467,10 @@ namespace CodeWindowTabs
                 store.DeleteAttempts == 1,
                 "Disabling startup did not remove only the own injected entry.");
 
-            store.CommandLine = "\"C:\\Old Location\\CodeWindowTabs.exe\" --tray";
+            store.CommandLine = "\"C:\\Old Location\\VSCTabs.exe\" --tray";
             Assert(registration.TrySetEnabled(false, out enabled, out error),
                 "An old startup path could not be removed.");
-            string moved = @"D:\Moved Install\CodeWindowTabs.exe";
+            string moved = @"D:\Moved Install\VSCTabs.exe";
             var movedRegistration = new StartupRegistration(store, moved);
             Assert(movedRegistration.TrySetEnabled(true, out enabled, out error) &&
                 store.CommandLine == StartupRegistration.BuildCommandLine(moved),
@@ -518,9 +518,9 @@ namespace CodeWindowTabs
                 @"C:\Local AppData", @"C:\Program Files", @"C:\Program Files (x86)");
             var store = new TestStartupRegistrationStore
             {
-                CommandLine = "\"C:\\External\\CodeWindowTabs.exe\" --tray"
+                CommandLine = "\"C:\\External\\VSCTabs.exe\" --tray"
             };
-            string executable = @"C:\Code Window Tabs\CodeWindowTabs.exe";
+            string executable = @"C:\VSCTabs\VSCTabs.exe";
             var registration = new StartupRegistration(store, executable);
             var warnings = new List<string>();
             int discoveries = 0;
@@ -1281,7 +1281,7 @@ namespace CodeWindowTabs
                     "The Help popup omitted end-user controls or troubleshooting.");
                 using (var dialog = new HelpDialog())
                 {
-                    Assert(dialog.Text == "Code Window Tabs Help",
+                    Assert(dialog.Text == "VSCTabs Help",
                         "The built-in Help popup did not have an end-user title.");
                     dialog.Show();
                     Assert(!dialog.Modal && dialog.Visible,

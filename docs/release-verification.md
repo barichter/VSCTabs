@@ -51,14 +51,14 @@ Strict mode requires all of the following:
 6. Two isolated clean-output `build.cmd` runs to produce identical bytes,
    `test.cmd` to pass without C# warnings, and temporary test executables to be
    removed.
-7. The reviewed `dist\CodeWindowTabs.exe`, its checksum manifest, PE/file
+7. The reviewed `dist\VSCTabs.exe`, its checksum manifest, PE/file
    versions, and Authenticode state to match the source build and requested
    candidate signing mode.
 8. `artifacts\release` to contain exactly:
 
    ```text
-   CodeWindowTabs.exe
-   CodeWindowTabs-v<version>-windows.zip
+   VSCTabs.exe
+   VSCTabs-v<version>-windows.zip
    SHA256SUMS.txt
    ```
 
@@ -67,7 +67,7 @@ Strict mode requires all of the following:
 10. The ZIP to contain exactly:
 
     ```text
-    CodeWindowTabs.exe
+    VSCTabs.exe
     LICENSE
     README.md
     docs/user-guide.md
@@ -170,13 +170,13 @@ following rows remain unresolved publication gates:
 | --- | --- |
 | [ ] NOT RUN | Download the intended GitHub Release ZIP and `SHA256SUMS.txt` into the same folder; verify the archive exactly as documented, inspect the extracted allowlist, launch, close cleanly, and record the unsigned Windows warning. |
 | [ ] NOT RUN | With two or more **Stable** windows, verify discovery, click switching, taskbar/Alt+Tab foreground following, minimized inactive windows, close/save prompts, release, reinclude, and normal exit restoration. Repeat with **Insiders**, then with Stable and Insiders mixed. |
-| [ ] NOT RUN | Open and cancel group menus, right-click tab menus, overflow menus, Help, and launch pickers; after each dismissal return keyboard focus to the active editor only while the strip still owned foreground. Switch to another application before or during dismissal and confirm Code Window Tabs never steals focus. |
+| [ ] NOT RUN | Open and cancel group menus, right-click tab menus, overflow menus, Help, and launch pickers; after each dismissal return keyboard focus to the active editor only while the strip still owned foreground. Switch to another application before or during dismissal and confirm VSCTabs never steals focus. |
 | [ ] NOT RUN | Move the group by the dotted grip, blank strip, and editor title bar. Confirm a short click, tab surfaces, overflow control, and menus do not start a group drag; cancel a lost-capture or off-strip drag without changing geometry. |
 | [ ] NOT RUN | Reorder visible active and inactive tabs to first, middle, and last positions; verify short clicks still select, insertion identity is retained, cancellation changes nothing, and overflow tabs can be selected but are not draggable. |
 | [ ] NOT RUN | For detected Stable and Insiders launchers, exercise **New Window** and **Open Folder...**. Exercise a custom/portable executable path containing spaces, existing-instance handoff, moved/missing/denied executables, duplicate custom paths, picker cancellation, and launch failure without focus theft. |
 | [ ] NOT RUN | Move and resize across mixed-DPI displays and multiple monitors, then maximize/restore and use Snap arrangements. Confirm inactive-window placement, selected-tab geometry, strip tracking, taskbar restoration, and failure recovery. |
 | [ ] NOT RUN | Exercise normal exit/release-all, unexpected interruption, active/inactive release, and restoration of every surviving original window state. Confirm warning recovery instructions identify only windows that could not be restored. |
-| [ ] NOT RUN | During a real Windows shutdown and logoff, confirm Code Window Tabs makes restoration attempts without a blocking dialog and that VS Code processes remain otherwise independent. |
+| [ ] NOT RUN | During a real Windows shutdown and logoff, confirm VSCTabs makes restoration attempts without a blocking dialog and that VS Code processes remain otherwise independent. |
 | [ ] NOT RUN | Make a live managed VS Code window unresponsive, then switch, release, exit, and recover it from the taskbar. Repeat any polling-warning deduplication and recovery observation needed for the configuration. |
 
 Automated verification does not prove Windows shell focus timing, VS Code save

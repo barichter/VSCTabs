@@ -2,12 +2,12 @@ using System;
 using System.Drawing;
 using System.Windows.Forms;
 
-namespace CodeWindowTabs
+namespace VSCTabs
 {
     internal sealed class HelpDialog : Form
     {
         internal const string UserGuideText =
-@"Code Window Tabs gives your open Visual Studio Code project windows one shared tab strip.
+@"VSCTabs gives your open Visual Studio Code project windows one shared tab strip.
 
 COMMON CONTROLS
 
@@ -41,8 +41,7 @@ independent. To bring released projects back, open the three-dot group menu and
 choose Include released windows again.
 
 To release every managed project, choose Release all windows from the three-dot
-menu. The windows become independent and the strip disappears, but Code Window
-Tabs stays in the tray. Released windows remain
+menu. The windows become independent and the strip disappears, but VSCTabs stays in the tray. Released windows remain
 excluded until you show the strip and choose Include released windows again.
 
 The three-dot menu contains actions for the whole group. A tab's right-click menu
@@ -50,15 +49,15 @@ contains actions for that individual project.
 
 TRAY OPERATION
 
-Right-click the Code Window Tabs notification-area icon for Show tab strip,
+Right-click the VSCTabs notification-area icon for Show tab strip,
 Hide tab strip, Start with Windows (in tray), Help, and Exit and release all windows.
 Double-clicking the icon or choosing Show tab strip restores the strip and its
 keyboard access. Hiding the strip does not release managed windows; discovery and
 timer processing continue in the background.
-To quit Code Window Tabs, right-click the tray icon and choose Exit and release all windows.
+To quit VSCTabs, right-click the tray icon and choose Exit and release all windows.
 The three-dot menu's Release all windows command does not exit the tray app.
 
-Start with Windows (in tray) is off by default. When enabled, Code Window Tabs
+Start with Windows (in tray) is off by default. When enabled, VSCTabs
 stores one Run command for the current Windows user so Windows starts the quoted
 current executable with a tray-start switch. It does not install a service, use
 Task Scheduler, request elevation, or change another user's or application's
@@ -67,7 +66,7 @@ tray icon visible; this is not concealment from Windows.
 
 To disable automatic startup, reopen the tray menu and uncheck Start with Windows
 (in tray). If you moved the executable, toggle the setting off and back on to
-replace Code Window Tabs' command with its new path. Tray errors remain visible
+replace VSCTabs' command with its new path. Tray errors remain visible
 and the check mark is updated only after the startup setting can be read or
 changed successfully.
 
@@ -76,7 +75,7 @@ RECOVERY
 Close projects with VS Code's normal close button. VS Code continues to handle
 its save prompts.
 
-If Code Window Tabs exits unexpectedly, restore each VS Code window from the
+If VSCTabs exits unexpectedly, restore each VS Code window from the
 Windows taskbar. The projects and VS Code processes remain independent.
 
 When the utility exits normally, it attempts to restore each managed window to
@@ -86,7 +85,7 @@ affected window's taskbar menu, or press Alt+Space and choose Move or Restore.
 TROUBLESHOOTING
 
 - If no tabs appear, open project folders in separate VS Code windows and wait a
-  few seconds. Code Window Tabs manages windows for the current user and visible
+  few seconds. VSCTabs manages windows for the current user and visible
   desktop.
 - If a tab behaves independently, use Include released windows again.
 - If focus or placement is rejected, activate or move that VS Code window once,
@@ -95,7 +94,7 @@ TROUBLESHOOTING
 - If Windows displays an unknown-publisher warning, the executable is currently
   unsigned. Use only a binary whose origin you trust.
 
-Code Window Tabs does not request administrator access, install hooks, inject
+VSCTabs does not request administrator access, install hooks, inject
 into VS Code, change VS Code settings, collect telemetry, or use the network.";
 
         internal HelpDialog()
@@ -104,7 +103,7 @@ into VS Code, change VS Code settings, collect telemetry, or use the network.";
             Font = SystemFonts.MessageBoxFont;
             AutoScaleMode = AutoScaleMode.Dpi;
             AutoScaleDimensions = new SizeF(96F, 96F);
-            Text = "Code Window Tabs Help";
+            Text = "VSCTabs Help";
             StartPosition = FormStartPosition.CenterParent;
             FormBorderStyle = FormBorderStyle.Sizable;
             MinimizeBox = false;
@@ -134,7 +133,7 @@ into VS Code, change VS Code settings, collect telemetry, or use the network.";
             };
             var guide = new TextBox
             {
-                AccessibleName = "Code Window Tabs user guide",
+                AccessibleName = "VSCTabs user guide",
                 Dock = DockStyle.Fill,
                 Multiline = true,
                 ReadOnly = true,

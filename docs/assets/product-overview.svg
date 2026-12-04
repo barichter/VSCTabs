@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1440 760"
      role="img" aria-labelledby="overview-title overview-desc">
-  <title id="overview-title">Code Window Tabs illustrative product overview</title>
+  <title id="overview-title">VSCTabs illustrative product overview</title>
   <desc id="overview-desc">An original vector concept, not a screenshot, showing synthetic Demo Web, Demo API, and Demo Docs tabs above one generic code editor. All labels and window content are synthetic.</desc>
   <defs>
     <linearGradient id="page" x1="0" y1="0" x2="1" y2="1">
@@ -66,7 +66,7 @@
       <text x="386" y="452" fill="#64748B">02</text>
       <text x="430" y="452" fill="#E2E8F0">Open each project in a separate window.</text>
       <text x="386" y="490" fill="#64748B">03</text>
-      <text x="430" y="490" fill="#E2E8F0">Start Code Window Tabs.</text>
+      <text x="430" y="490" fill="#E2E8F0">Start VSCTabs.</text>
       <text x="386" y="528" fill="#64748B">04</text>
       <text x="430" y="528" fill="#E2E8F0">Choose, reorder, move, or release a project.</text>
       <text x="386" y="566" fill="#64748B">05</text>

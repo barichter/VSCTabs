@@ -1,8 +1,8 @@
-# Code Window Tabs Team
+# VSCTabs Team
 
 ## Project Context
 
-- **Project:** Code Window Tabs
+- **Project:** VSCTabs
 - **User:** barichter
 - **Repository:** barichter/VSCTabs
 - **Stack:** dependency-free .NET Framework 4.x WinForms utility for Windows 11

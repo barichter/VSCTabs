@@ -7,12 +7,16 @@ if errorlevel 1 (
   popd
   exit /b 1
 )
+if exist "artifacts\CodeWindowTabs.exe" del /q "artifacts\CodeWindowTabs.exe" >nul 2>&1
+if exist "artifacts\CodeWindowTabs.exe" (
+  echo Warning: the obsolete artifacts\CodeWindowTabs.exe is still in use and was left in place.
+)
 
 set "version="
 for /f "tokens=2 delims=()" %%V in ('findstr /b /l /c:"[assembly: AssemblyInformationalVersion" src\Program.cs') do set "version=%%~V"
 if not defined version (
   echo A single three-part AssemblyInformationalVersion could not be read from src\Program.cs.
-  echo Build failed. The existing artifacts\CodeWindowTabs.exe was left unchanged.
+  echo Build failed. The existing artifacts\VSCTabs.exe was left unchanged.
   popd
   exit /b 1
 )
@@ -20,19 +24,32 @@ if not defined version (
 if /i not "%version%"=="0.2.10" (
   echo No reviewed deterministic build stamp is defined for version %version%.
   echo Update the canonical timestamp and module identifier in build.cmd for the new release.
-  echo Build failed. The existing artifacts\CodeWindowTabs.exe was left unchanged.
+  echo Build failed. The existing artifacts\VSCTabs.exe was left unchanged.
   popd
   exit /b 1
 )
 
-set "temporary=artifacts\CodeWindowTabs-v%version%-dist.exe"
-set "output=artifacts\CodeWindowTabs.exe"
-if exist "%temporary%" del /q "%temporary%" >nul 2>&1
+set "temporaryDirectory=artifacts\VSCTabs.build"
+set "temporary=%temporaryDirectory%\VSCTabs.exe"
+set "output=artifacts\VSCTabs.exe"
+if exist "%temporaryDirectory%" rmdir /s /q "%temporaryDirectory%"
+if exist "%temporaryDirectory%" (
+  echo Could not clear the temporary VSCTabs build directory.
+  echo Build failed. The existing artifacts\VSCTabs.exe was left unchanged.
+  popd
+  exit /b 1
+)
+mkdir "%temporaryDirectory%"
+if errorlevel 1 (
+  echo Could not create the temporary VSCTabs build directory.
+  popd
+  exit /b 1
+)
 set "compiler=%SystemRoot%\Microsoft.NET\Framework64\v4.0.30319\csc.exe"
 if not exist "%compiler%" set "compiler=%SystemRoot%\Microsoft.NET\Framework\v4.0.30319\csc.exe"
 if not exist "%compiler%" (
   echo The .NET Framework 4.x C# compiler is required.
-  echo Build failed. The existing artifacts\CodeWindowTabs.exe was left unchanged.
+  echo Build failed. The existing artifacts\VSCTabs.exe was left unchanged.
   popd
   exit /b 1
 )
@@ -40,7 +57,7 @@ if not exist "%compiler%" (
 "%compiler%" /nologo /optimize+ /warn:4 /target:winexe /platform:anycpu /win32manifest:src\app.manifest /reference:System.Windows.Forms.dll /reference:System.Drawing.dll /out:"%temporary%" src\*.cs
 if errorlevel 1 (
   del /q "%temporary%" >nul 2>&1
-  echo Build failed. The existing artifacts\CodeWindowTabs.exe was left unchanged.
+  echo Build failed. The existing artifacts\VSCTabs.exe was left unchanged.
   set "buildResult=1"
   goto done
 )
@@ -79,7 +96,7 @@ powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -Command ^
 if errorlevel 1 (
   del /q "%temporary%" >nul 2>&1
   echo Deterministic build normalization failed.
-  echo Build failed. The existing artifacts\CodeWindowTabs.exe was left unchanged.
+  echo Build failed. The existing artifacts\VSCTabs.exe was left unchanged.
   set "buildResult=1"
   goto done
 )
@@ -87,13 +104,14 @@ if errorlevel 1 (
 move /y "%temporary%" "%output%" >nul
 if errorlevel 1 (
   del /q "%temporary%" >nul 2>&1
-  echo Build succeeded, but the existing artifacts\CodeWindowTabs.exe could not be replaced and was left unchanged.
+  echo Build succeeded, but the existing artifacts\VSCTabs.exe could not be replaced and was left unchanged.
   set "buildResult=1"
   goto done
 )
-echo Built deterministic artifacts\CodeWindowTabs.exe successfully.
+echo Built deterministic artifacts\VSCTabs.exe successfully.
 set "buildResult=0"
 
 :done
+if exist "%temporaryDirectory%" rmdir /s /q "%temporaryDirectory%"
 popd
 exit /b %buildResult%

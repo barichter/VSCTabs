@@ -1,4 +1,4 @@
-# Code Window Tabs
+# VSCTabs
 
 > **Visual asset gate:** no real, live-validated software capture is included yet.
 > The linked artwork is an original concept illustration, not a screenshot, and
@@ -6,7 +6,7 @@
 
 ![Original concept illustration with synthetic project tabs; not a software screenshot](https://raw.githubusercontent.com/barichter/VSCTabs/main/docs/assets/product-overview.svg)
 
-Code Window Tabs is a portable Windows 11 utility that gives separate Visual
+VSCTabs is a portable Windows 11 utility that gives separate Visual
 Studio Code project windows one shared tab strip. Click a tab to bring one
 project's editor, Explorer, terminal, and chat window to the foreground while
 the other managed windows remain open and minimized.
@@ -81,7 +81,7 @@ build.cmd
 test.cmd
 ```
 
-`build.cmd` writes `artifacts\CodeWindowTabs.exe`; no NuGet restore or package
+`build.cmd` writes `artifacts\VSCTabs.exe`; no NuGet restore or package
 download is used. `test.cmd` exercises disposable native windows and interaction
 helpers. It must run in an interactive Windows desktop session and is not a
 substitute for live Visual Studio Code validation.
@@ -89,7 +89,7 @@ substitute for live Visual Studio Code validation.
 Launch the source build with:
 
 ```cmd
-artifacts\CodeWindowTabs.exe
+artifacts\VSCTabs.exe
 ```
 
 That executable reflects the current checkout, not necessarily the frozen
@@ -100,14 +100,14 @@ That executable reflects the current checkout, not necessarily the frozen
 
 1. Open project folders in separate Visual Studio Code or Visual Studio Code
    Insiders windows.
-2. Start `CodeWindowTabs.exe` before or after opening those windows.
+2. Start `VSCTabs.exe` before or after opening those windows.
 3. Select a tab to switch projects, drag a visible tab to reorder it, and use the
    dotted grip or blank strip to move the group.
 4. Right-click a tab to release one project. Use the three-dot menu for group
    actions, built-in Help, and **Release all windows**.
 
 **Release all windows** restores every managed window
-and hides the strip while Code Window Tabs stays in the tray. To quit, right-click the tray
+and hides the strip while VSCTabs stays in the tray. To quit, right-click the tray
 icon and choose **Exit and release all windows**.
 
 ## Privacy, privileges, and trust boundary
@@ -120,11 +120,11 @@ icon and choose **Exit and release all windows**.
 - It does not inject into VS Code, modify VS Code settings, or alter project
   files.
 - Custom VS Code executable selections are stored only under the current user's
-  `HKCU\Software\CodeWindowTabs` registry key.
-- Current source builds can optionally store the quoted Code Window Tabs
+  `HKCU\Software\VSCTabs` registry key.
+- Current source builds can optionally store the quoted VSCTabs
   executable plus `--tray` in the current user's Windows Run key. The setting is
   off by default and is not present in the frozen `v0.2.10` release.
-- VS Code processes remain independent if Code Window Tabs exits. A normal exit
+- VS Code processes remain independent if VSCTabs exits. A normal exit
   attempts to restore each managed window's original position and state.
 
 These boundaries apply to the reviewed `v0.2.10` source and build. The
@@ -132,7 +132,7 @@ unsigned-binary warning above remains a separate trust decision.
 
 ## Requirements and limits
 
-Code Window Tabs is a pre-1.0, best-effort Windows utility.
+VSCTabs is a pre-1.0, best-effort Windows utility.
 
 - Designed for an interactive Windows 11 desktop with Visual Studio Code or
   Visual Studio Code Insiders.

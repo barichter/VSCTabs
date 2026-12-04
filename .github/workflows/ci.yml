@@ -37,8 +37,8 @@ jobs:
           $workspace = $env:GITHUB_WORKSPACE
           & (Join-Path $workspace 'build.cmd')
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          $artifact = Join-Path $workspace 'artifacts\CodeWindowTabs.exe'
-          $firstArtifact = Join-Path $workspace 'artifacts\CodeWindowTabs.first.exe'
+          $artifact = Join-Path $workspace 'artifacts\VSCTabs.exe'
+          $firstArtifact = Join-Path $workspace 'artifacts\VSCTabs.first.exe'
           Copy-Item -LiteralPath $artifact -Destination $firstArtifact -Force
           & (Join-Path $workspace 'build.cmd')
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
@@ -63,7 +63,7 @@ jobs:
             Write-Host 'No release tag points at this feature/branch build; reviewed dist comparison is deferred to the tagged release gate.'
             exit 0
           }
-          $reviewed = Join-Path $workspace 'dist\CodeWindowTabs.exe'
+          $reviewed = Join-Path $workspace 'dist\VSCTabs.exe'
           $reviewedBytes = [IO.File]::ReadAllBytes((Resolve-Path $reviewed))
           if ($second.Length -ne $reviewedBytes.Length) {
             throw 'Tagged deterministic build length differs from the reviewed binary.'

@@ -1,5 +1,5 @@
 name: Feature request
-description: Propose a focused improvement to Code Window Tabs.
+description: Propose a focused improvement to VSCTabs.
 title: "[Feature]: "
 labels:
   - enhancement
@@ -7,7 +7,7 @@ body:
   - type: markdown
     attributes:
       value: |
-        Code Window Tabs is a small, pre-1.0 Windows utility. Focused proposals
+        VSCTabs is a small, pre-1.0 Windows utility. Focused proposals
         that preserve its current-user, no-network, no-elevation boundary are
         easiest to evaluate.
 
@@ -51,7 +51,7 @@ body:
   - type: input
     id: app-version
     attributes:
-      label: Code Window Tabs version
+      label: VSCTabs version
       placeholder: "0.2.10"
     validations:
       required: true
