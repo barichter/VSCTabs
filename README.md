@@ -132,7 +132,10 @@ icon and choose **Exit and release all windows**.
   `VSCTabs` name and removes the legacy setting where applicable.
 - Current source builds can optionally store the quoted VSCTabs
   executable plus `--tray` in the current user's Windows Run key. The setting is
-  off by default and is not present in the frozen `v0.2.10` release.
+  off by default, is independent of **Show tray icon**, and is not present in the
+  frozen `v0.2.10` release. The checked startup state represents the exact
+  current executable command with `--tray`; stale or tray-less commands are not
+  treated as enabled.
 - VS Code processes remain independent if VSCTabs exits. A normal exit
   attempts to restore each managed window's original position and state.
 

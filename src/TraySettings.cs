@@ -5,6 +5,14 @@ using System.Security;
 
 namespace VSCTabs
 {
+    internal static class TrayStartupState
+    {
+        internal static bool StartsHidden(bool trayLaunchRequested, bool trayIconEnabled)
+        {
+            return trayLaunchRequested && trayIconEnabled;
+        }
+    }
+
     internal interface ITraySettingsStore
     {
         bool TryRead(out bool enabled, out string error);
@@ -15,6 +23,24 @@ namespace VSCTabs
     {
         private const string KeyPath = @"Software\VSCTabs";
         private const string ValueName = "ShowTrayIcon";
+        private readonly string keyPath;
+        private readonly string valueName;
+
+        internal CurrentUserTraySettingsStore()
+            : this(KeyPath, ValueName) { }
+
+        internal CurrentUserTraySettingsStore(string registryKeyPath,
+            string registryValueName)
+        {
+            if (String.IsNullOrWhiteSpace(registryKeyPath))
+                throw new ArgumentException("A tray-settings registry key path is required.",
+                    "registryKeyPath");
+            if (String.IsNullOrWhiteSpace(registryValueName))
+                throw new ArgumentException("A tray-settings registry value name is required.",
+                    "registryValueName");
+            keyPath = registryKeyPath;
+            valueName = registryValueName;
+        }
 
         public bool TryRead(out bool enabled, out string error)
         {
@@ -22,10 +48,10 @@ namespace VSCTabs
             error = null;
             try
             {
-                using (RegistryKey key = Registry.CurrentUser.OpenSubKey(KeyPath, false))
+                using (RegistryKey key = Registry.CurrentUser.OpenSubKey(keyPath, false))
                 {
                     if (key == null) return true;
-                    object value = key.GetValue(ValueName, null,
+                    object value = key.GetValue(valueName, null,
                         RegistryValueOptions.DoNotExpandEnvironmentNames);
                     if (value == null) return true;
                     if (!(value is int))
@@ -66,14 +92,14 @@ namespace VSCTabs
             error = null;
             try
             {
-                using (RegistryKey key = Registry.CurrentUser.CreateSubKey(KeyPath))
+                using (RegistryKey key = Registry.CurrentUser.CreateSubKey(keyPath))
                 {
                     if (key == null)
                     {
                         error = "VSCTabs could not open the current user's settings for writing.";
                         return false;
                     }
-                    key.SetValue(ValueName, enabled ? 1 : 0, RegistryValueKind.DWord);
+                    key.SetValue(valueName, enabled ? 1 : 0, RegistryValueKind.DWord);
                     return true;
                 }
             }

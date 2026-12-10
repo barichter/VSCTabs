@@ -32,6 +32,29 @@ namespace VSCTabs
         private const string KeyPath = @"Software\Microsoft\Windows\CurrentVersion\Run";
         private const string ValueName = "VSCTabs";
         private const string LegacyValueName = "Code Window Tabs";
+        private readonly string keyPath;
+        private readonly string valueName;
+        private readonly string legacyValueName;
+
+        internal CurrentUserStartupRegistrationStore()
+            : this(KeyPath, ValueName, LegacyValueName) { }
+
+        internal CurrentUserStartupRegistrationStore(string registryKeyPath,
+            string registryValueName, string legacyRegistryValueName)
+        {
+            if (String.IsNullOrWhiteSpace(registryKeyPath))
+                throw new ArgumentException("A startup registry key path is required.",
+                    "registryKeyPath");
+            if (String.IsNullOrWhiteSpace(registryValueName))
+                throw new ArgumentException("A startup registry value name is required.",
+                    "registryValueName");
+            if (String.IsNullOrWhiteSpace(legacyRegistryValueName))
+                throw new ArgumentException("A legacy startup registry value name is required.",
+                    "legacyRegistryValueName");
+            keyPath = registryKeyPath;
+            valueName = registryValueName;
+            legacyValueName = legacyRegistryValueName;
+        }
 
         public bool TryRead(out string commandLine, out string error)
         {
@@ -39,13 +62,13 @@ namespace VSCTabs
             error = null;
             try
             {
-                using (RegistryKey key = Registry.CurrentUser.OpenSubKey(KeyPath, false))
+                using (RegistryKey key = Registry.CurrentUser.OpenSubKey(keyPath, false))
                 {
                     if (key == null) return true;
-                    object value = key.GetValue(ValueName, null,
+                    object value = key.GetValue(valueName, null,
                         RegistryValueOptions.DoNotExpandEnvironmentNames);
                     if (value == null)
-                        value = key.GetValue(LegacyValueName, null,
+                        value = key.GetValue(legacyValueName, null,
                             RegistryValueOptions.DoNotExpandEnvironmentNames);
                     if (value == null) return true;
                     commandLine = value as string;
@@ -83,7 +106,7 @@ namespace VSCTabs
                 throw new ArgumentException("A startup command line is required.", "commandLine");
             try
             {
-                using (RegistryKey key = Registry.CurrentUser.CreateSubKey(KeyPath))
+                using (RegistryKey key = Registry.CurrentUser.CreateSubKey(keyPath))
                 {
                     if (key == null)
                     {
@@ -91,8 +114,10 @@ namespace VSCTabs
                             "startup settings for writing.";
                         return false;
                     }
-                    key.SetValue(ValueName, commandLine, RegistryValueKind.String);
-                    key.DeleteValue(LegacyValueName, false);
+                    key.SetValue(valueName, commandLine, RegistryValueKind.String);
+                    if (!String.Equals(valueName, legacyValueName,
+                        StringComparison.Ordinal))
+                        key.DeleteValue(legacyValueName, false);
                     return true;
                 }
             }
@@ -119,12 +144,14 @@ namespace VSCTabs
             error = null;
             try
             {
-                using (RegistryKey key = Registry.CurrentUser.OpenSubKey(KeyPath, true))
+                using (RegistryKey key = Registry.CurrentUser.OpenSubKey(keyPath, true))
                 {
                     if (key != null)
                     {
-                        key.DeleteValue(ValueName, false);
-                        key.DeleteValue(LegacyValueName, false);
+                        key.DeleteValue(valueName, false);
+                        if (!String.Equals(valueName, legacyValueName,
+                            StringComparison.Ordinal))
+                            key.DeleteValue(legacyValueName, false);
                     }
                 }
                 return true;
@@ -208,7 +235,8 @@ namespace VSCTabs
             enabled = null;
             string commandLine;
             if (!store.TryRead(out commandLine, out error)) return false;
-            enabled = commandLine != null;
+            enabled = String.Equals(commandLine, BuildCommandLine(executablePath),
+                StringComparison.OrdinalIgnoreCase);
             error = null;
             return true;
         }

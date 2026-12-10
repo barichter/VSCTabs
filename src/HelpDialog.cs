@@ -73,11 +73,13 @@ Task Scheduler, request elevation, or change another user's or application's
 setting. At that startup, the process runs normally with the strip hidden and the
 tray icon visible; this is not concealment from Windows. If the tray preference
 is later disabled, Windows startup still honors the executable but opens the
-strip normally instead of starting hidden.
+strip normally instead of starting hidden. Tray access and Windows startup are
+separate preferences, and the startup check is enabled only for the exact current
+executable command with its tray switch.
 
 To disable automatic startup, reopen the tray menu and uncheck Start with Windows
-(in tray). If you moved the executable, toggle the setting off and back on to
-replace VSCTabs' command with its new path. Tray errors remain visible
+(in tray). If you moved the executable, a stale command is shown as off; select
+the setting once to replace VSCTabs' command with its new path. Tray errors remain visible
 and the check mark is updated only after the startup setting can be read or
 changed successfully.
 

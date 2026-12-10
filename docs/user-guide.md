@@ -119,16 +119,22 @@ service, elevation, machine-wide registry key, network access, or another
 application's startup entry.
 
 An existing Run entry under the legacy `Code Window Tabs` name is recognized for
-compatibility. Enabling the setting under VSCTabs replaces it; disabling removes
+compatibility. The setting is shown as enabled only when the command is VSCTabs'
+exact current executable path plus `--tray`. A moved, edited, or tray-less command
+is therefore stale rather than a valid **Start with Windows (in tray)** state.
+Enabling the setting replaces it with the current command; disabling removes
 both names.
 
 When Windows launches that entry, VSCTabs runs normally with its strip
 hidden and its notification-area icon visible. This is ordinary optional startup,
-not concealment from Windows. If you later disable the tray preference, the same
-startup entry launches VSCTabs with the strip visible instead of trapping it in
-a hidden state. To disable startup, reopen the tray menu and uncheck
-**Start with Windows (in tray)**. If the executable moved, turn the setting off
-and on again to replace VSCTabs' own command with the new path. Read or
+not concealment from Windows. The tray preference and Windows startup are
+independent: enabling the icon alone does not add a Run entry, and enabling
+startup alone does not change the icon preference. If you later disable the tray
+preference, the same startup entry launches VSCTabs with the strip visible instead
+of trapping it in a hidden state. To disable startup, reopen the tray menu and uncheck
+**Start with Windows (in tray)**. If the executable moved, the old command is
+shown as off; select the setting once to replace it with the new path, then
+uncheck it again if automatic startup should remain disabled. Read or
 write failures are reported, and a failed operation does not mark the setting as
 successfully changed.
 

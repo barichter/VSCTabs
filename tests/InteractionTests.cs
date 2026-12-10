@@ -1,3 +1,4 @@
+using Microsoft.Win32;
 using System;
 using System.Collections.Generic;
 using System.Diagnostics;
@@ -16,8 +17,11 @@ namespace VSCTabs
         private static int failures;
 
         [STAThread]
-        private static int Main()
+        private static int Main(string[] args)
         {
+            if (args != null && args.Length > 0 &&
+                args[0] == "--registry-persistence-probe")
+                return RunRegistryPersistenceProbe(args);
             Application.EnableVisualStyles();
             Application.SetCompatibleTextRenderingDefault(false);
             Run("drag gesture threshold, cancellation, and source exclusion", TestDragGesture);
@@ -25,6 +29,10 @@ namespace VSCTabs
             Run("right-click tab menu releases the captured project", TestTabMenuRelease);
             Run("VS Code discovery, custom storage, arguments, and launch failures", TestVsCodeLauncher);
             Run("tray launch detection and current-user startup registration", TestStartupRegistration);
+            Run("current-user tray and startup settings survive a fresh process",
+                TestNativeTrayPersistence);
+            Run("single-instance mutexes reject duplicates but release stale legacy ownership",
+                TestSingleInstanceLifecycle);
             Run("tray icon is opt-in and the Settings switch persists", TestTrayIconPreference);
             Run("tray commands retain state and distinguish release-all from exit",
                 TestTrayOperation);
@@ -425,6 +433,12 @@ namespace VSCTabs
 
         private static void TestStartupRegistration()
         {
+            Assert(!TrayStartupState.StartsHidden(false, false) &&
+                !TrayStartupState.StartsHidden(false, true) &&
+                !TrayStartupState.StartsHidden(true, false) &&
+                TrayStartupState.StartsHidden(true, true),
+                "The tray-start state matrix did not require both an explicit startup tray " +
+                "request and the persisted tray preference.");
             Assert(!StartupArguments.RequestsTrayMode(null) &&
                 !StartupArguments.RequestsTrayMode(new[] { "--other" }),
                 "An unrelated or missing command line was treated as a tray launch.");
@@ -456,8 +470,21 @@ namespace VSCTabs
                 "A missing own Run entry was not reported as explicitly disabled.");
             store.CommandLine = "\"old command\" --tray";
             Assert(registration.TryGetEnabled(out enabled, out error) &&
+                enabled.HasValue && !enabled.Value,
+                "A stale Run entry was incorrectly reported as startup-to-tray.");
+            store.CommandLine = "\"" + executable + "\"";
+            Assert(registration.TryGetEnabled(out enabled, out error) &&
+                enabled.HasValue && !enabled.Value,
+                "A startup entry without the tray switch was reported as startup-to-tray.");
+            store.CommandLine = StartupRegistration.BuildCommandLine(
+                @"C:\Old Location\VSCTabs.exe");
+            Assert(registration.TryGetEnabled(out enabled, out error) &&
+                enabled.HasValue && !enabled.Value,
+                "A moved executable's Run entry was reported as current startup-to-tray.");
+            store.CommandLine = expected;
+            Assert(registration.TryGetEnabled(out enabled, out error) &&
                 enabled.HasValue && enabled.Value,
-                "An existing own Run entry was not reported as enabled.");
+                "The exact current tray-start command was not reported as enabled.");
 
             Assert(registration.TrySetEnabled(true, out enabled, out error) &&
                 enabled.HasValue && enabled.Value && store.CommandLine == expected &&
@@ -504,6 +531,192 @@ namespace VSCTabs
                 "A failed disable claimed success or removed the startup entry.");
         }
 
+        private static void TestNativeTrayPersistence()
+        {
+            const string startupKeyPath =
+                @"Software\Microsoft\Windows\CurrentVersion\Run";
+            const string trayKeyPath = @"Software\VSCTabs";
+            string suffix = Guid.NewGuid().ToString("N");
+            string startupValueName = "VSCTabs Test " + suffix;
+            string legacyValueName = "Code Window Tabs Test " + suffix;
+            string trayValueName = "ShowTrayIconTest" + suffix;
+            string executable = @"C:\Program Files\VSCTabs\VSCTabs.exe";
+            var startupStore = new CurrentUserStartupRegistrationStore(
+                startupKeyPath, startupValueName, legacyValueName);
+            var trayStore = new CurrentUserTraySettingsStore(trayKeyPath, trayValueName);
+            var registration = new StartupRegistration(startupStore, executable);
+            string error;
+            bool? enabled;
+            try
+            {
+                Assert(registration.TrySetEnabled(true, out enabled, out error) &&
+                    enabled.HasValue && enabled.Value,
+                    "The native startup store could not write its isolated Run entry: " + error);
+                Assert(trayStore.TryWrite(true, out error),
+                    "The native tray store could not write its isolated preference: " + error);
+
+                var currentStartup = new CurrentUserStartupRegistrationStore(
+                    startupKeyPath, startupValueName, legacyValueName);
+                bool? reloaded;
+                string reloadError;
+                Assert(new StartupRegistration(currentStartup, executable)
+                    .TryGetEnabled(out reloaded, out reloadError) &&
+                    reloaded.HasValue && reloaded.Value,
+                    "A new store did not read the current-user startup command: " + reloadError);
+                bool trayEnabled;
+                Assert(new CurrentUserTraySettingsStore(trayKeyPath, trayValueName)
+                    .TryRead(out trayEnabled, out reloadError) && trayEnabled,
+                    "A new store did not read the current-user tray preference: " + reloadError);
+
+                string output;
+                int exitCode = RunRegistryProbeProcess(startupKeyPath, startupValueName,
+                    legacyValueName, executable, trayKeyPath, trayValueName, out output);
+                Assert(exitCode == 0,
+                    "A fresh process did not reconstruct Windows-startup-to-tray state. " +
+                    "Exit " + exitCode + ". " + output.Trim());
+            }
+            finally
+            {
+                registration.TrySetEnabled(false, out enabled, out error);
+                using (RegistryKey key = Registry.CurrentUser.OpenSubKey(trayKeyPath, true))
+                    if (key != null) key.DeleteValue(trayValueName, false);
+            }
+        }
+
+        private static void TestSingleInstanceLifecycle()
+        {
+            string suffix = Guid.NewGuid().ToString("N");
+            string legacyName = @"Local\VSCTabs-Legacy-Test-" + suffix;
+            string currentName = @"Local\VSCTabs-Current-Test-" + suffix;
+            bool legacyOwned;
+            bool currentOwned;
+            using (var ownerLegacy = new Mutex(true, legacyName, out legacyOwned))
+            using (var ownerCurrent = new Mutex(true, currentName, out currentOwned))
+            {
+                Assert(legacyOwned && currentOwned,
+                    "The initial native instance did not acquire both mutex namespaces.");
+                bool secondLegacy;
+                bool secondCurrent;
+                using (var duplicateLegacy = new Mutex(true, legacyName, out secondLegacy))
+                using (var duplicateCurrent = new Mutex(true, currentName, out secondCurrent))
+                {
+                    Assert(!secondLegacy && !secondCurrent,
+                        "A second sign-in launch did not observe the existing instance.");
+                }
+            }
+
+            using (var legacyOwner = new Mutex(true, legacyName, out legacyOwned))
+            {
+                bool contenderLegacy;
+                bool contenderCurrent;
+                using (var contenderLegacyMutex = new Mutex(true, legacyName,
+                    out contenderLegacy))
+                using (var contenderCurrentMutex = new Mutex(true, currentName,
+                    out contenderCurrent))
+                {
+                    Assert(!contenderLegacy && contenderCurrent,
+                        "A live legacy owner did not block launch without blocking the " +
+                        "remaining mutex after rejection.");
+                }
+                Assert(legacyOwned, "The legacy-only native instance lost ownership.");
+            }
+
+            using (var restartedLegacy = new Mutex(true, legacyName, out legacyOwned))
+            using (var restartedCurrent = new Mutex(true, currentName, out currentOwned))
+            {
+                Assert(legacyOwned && currentOwned,
+                    "An abandoned mutex namespace did not become available after its owner exited.");
+            }
+        }
+
+        private static int RunRegistryProbeProcess(string startupKeyPath,
+            string startupValueName, string legacyValueName, string executable,
+            string trayKeyPath, string trayValueName, out string output)
+        {
+            string[] arguments =
+            {
+                "--registry-persistence-probe",
+                startupKeyPath,
+                startupValueName,
+                legacyValueName,
+                executable,
+                trayKeyPath,
+                trayValueName
+            };
+            var start = new ProcessStartInfo
+            {
+                FileName = Assembly.GetExecutingAssembly().Location,
+                Arguments = String.Join(" ", arguments.Select(
+                    argument => VsCodeLauncher.QuoteArgument(argument)).ToArray()),
+                CreateNoWindow = true,
+                ErrorDialog = false,
+                RedirectStandardError = true,
+                RedirectStandardOutput = true,
+                UseShellExecute = false
+            };
+            using (Process process = Process.Start(start))
+            {
+                Assert(process != null, "The fresh-process registry probe could not be started.");
+                if (!process.WaitForExit(10000))
+                {
+                    process.Kill();
+                    process.WaitForExit();
+                    output = process.StandardOutput.ReadToEnd() +
+                        process.StandardError.ReadToEnd();
+                    return -1;
+                }
+                output = process.StandardOutput.ReadToEnd() +
+                    process.StandardError.ReadToEnd();
+                return process.ExitCode;
+            }
+        }
+
+        private static int RunRegistryPersistenceProbe(string[] args)
+        {
+            Application.EnableVisualStyles();
+            Application.SetCompatibleTextRenderingDefault(false);
+            if (args.Length != 7)
+            {
+                Console.Error.WriteLine("The registry persistence probe received invalid arguments.");
+                return 2;
+            }
+            var startupStore = new CurrentUserStartupRegistrationStore(
+                args[1], args[2], args[3]);
+            var registration = new StartupRegistration(startupStore, args[4]);
+            bool? enabled;
+            string error;
+            if (!registration.TryGetEnabled(out enabled, out error) ||
+                !enabled.HasValue || !enabled.Value)
+            {
+                Console.Error.WriteLine(error ?? "The isolated Run entry was not startup-to-tray.");
+                return 3;
+            }
+            bool trayEnabled;
+            var trayStore = new CurrentUserTraySettingsStore(args[5], args[6]);
+            if (!trayStore.TryRead(out trayEnabled, out error) || !trayEnabled)
+            {
+                Console.Error.WriteLine(error ?? "The isolated tray preference was disabled.");
+                return 4;
+            }
+
+            var launcher = new VsCodeLauncher(new TestExecutableStore(new string[0]),
+                delegate(string path) { return false; },
+                delegate(string path) { return false; },
+                delegate(ProcessStartInfo start) { return true; },
+                @"C:\Local AppData", @"C:\Program Files", @"C:\Program Files (x86)");
+            using (var strip = new TabStrip(delegate { return new List<IntPtr>(); }, launcher,
+                null, registration, trayStore, null, true))
+            {
+                if (!strip.StartsInTray)
+                {
+                    Console.Error.WriteLine("The fresh process did not derive tray startup state.");
+                    return 5;
+                }
+            }
+            Console.WriteLine("Registry persistence probe passed.");
+            return 0;
+        }
+
         private static void TestTrayIconPreference()
         {
             var launcher = new VsCodeLauncher(new TestExecutableStore(new string[0]),
@@ -517,6 +730,7 @@ namespace VSCTabs
             };
             var registration = new StartupRegistration(startupStore,
                 @"C:\VSCTabs\VSCTabs.exe");
+            string originalStartupCommand = startupStore.CommandLine;
             var traySettings = new TestTraySettingsStore();
             var warnings = new List<string>();
             var strip = new TabStrip(delegate { return new List<IntPtr>(); }, launcher, null,
@@ -571,8 +785,10 @@ namespace VSCTabs
                 traySetting.PerformClick();
                 Pump();
                 Assert(!tray.Visible && !traySetting.Checked && !traySettings.Enabled &&
-                    strip.Visible && startupStore.CommandLine != null,
-                    "Disabling the tray icon did not keep the strip visible and preserve state.");
+                    strip.Visible && startupStore.CommandLine == originalStartupCommand &&
+                    startupStore.WriteAttempts == 0 && startupStore.DeleteAttempts == 0,
+                    "Changing the tray preference changed Windows startup or hid the strip " +
+                    "without a route back.");
             }
             finally
             {
@@ -594,11 +810,11 @@ namespace VSCTabs
                 delegate(string path) { return false; },
                 delegate(ProcessStartInfo start) { return true; },
                 @"C:\Local AppData", @"C:\Program Files", @"C:\Program Files (x86)");
+            string executable = @"C:\VSCTabs\VSCTabs.exe";
             var store = new TestStartupRegistrationStore
             {
-                CommandLine = "\"C:\\External\\VSCTabs.exe\" --tray"
+                CommandLine = StartupRegistration.BuildCommandLine(executable)
             };
-            string executable = @"C:\VSCTabs\VSCTabs.exe";
             var registration = new StartupRegistration(store, executable);
             var warnings = new List<string>();
             int discoveries = 0;

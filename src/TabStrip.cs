@@ -100,7 +100,7 @@ namespace VSCTabs
                 trayIconEnabled = false;
                 pendingWarning = traySettingError;
             }
-            stripHiddenByUser = startInTray && trayIconEnabled;
+            stripHiddenByUser = TrayStartupState.StartsHidden(startInTray, trayIconEnabled);
             launcher.Warning = ShowRuntimeWarning;
             group.Warning = ShowRuntimeWarning;
             group.Changed = true;
