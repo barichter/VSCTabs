@@ -63,3 +63,158 @@ Before the readiness ceremony can approve a release: all three briefs must meet 
 Explicit user approval is required to decide (1) whether first publication may use an unsigned binary or must be code-signed through an approved account/certificate, (2) whether to preserve or rewrite the existing history, metadata, and old binary blobs, (3) the security-reporting/support channel and confirmation of public copyright attribution, and (4) when to make the repository public, apply GitHub metadata/rules, and publish the existing `v0.2.10` tag as a release. None of those external mutations is authorized by this review.
 
 **Why:** This keeps the dependency-free Windows/.NET Framework 4.x product boundary intact while separating packaging, discovery, and independent trust verification. A signed or unsigned decision, public-history privacy decision, and publication approval cannot be inferred from the request.
+
+
+### 2026-11-25T13:18:39.806-06:00: Release packaging contract and trust state
+**By:** Dallas
+**What:** `release.cmd` derives version 0.2.10 from `src\Program.cs`, requires the matching `src\app.manifest` and `docs\release-notes\v0.2.10.md`, and stages exactly `CodeWindowTabs.exe`, `CodeWindowTabs-v0.2.10-windows.zip`, and a two-line `SHA256SUMS.txt` under `artifacts\release\`. The ZIP allowlist is `CodeWindowTabs.exe`, `LICENSE`, `README.md`, and `docs\user-guide.md`; the executable and archive are hashed only after the final selected signature state and bytes are checked. `verify-release.cmd <unsigned|signed>` is strict by default and requires a clean `HEAD`, the exact `v<version>` tag at that commit, and matching GitHub tag context. `verify-release.cmd <unsigned|signed> local` is the sole non-publishable development spelling, is refused in GitHub Actions, and does not replace strict evidence. CI invokes strict verification only for tag packages, while the release workflow remains unable to select local mode and only uploads a workflow artifact.
+**Why:** This preserves the dependency-free, no-network, current-user distribution boundary and prevents an untagged local pass from becoming publishable evidence. It gives Lambert, Kane, and CI one exact public package interface. The .NET Framework 4.x compiler has no deterministic switch, so `build.cmd` normalizes the reviewed v0.2.10 PE timestamp and module identifier; any future version or reviewed canonical binary requires an explicit stamp update rather than a silent fallback.
+
+### 2026-11-25: Independent release verification contract
+**By:** Kane
+**What:** `verify-release.cmd` is a strict, self-contained gate. Its default
+release policy is unsigned; `verify-release.cmd signed` is the only explicit
+future signed mode and requires a valid Authenticode chain. The script checks
+two isolated clean builds, `test.cmd`, source/manifest/version/tag agreement,
+the reviewed `dist` executable, the three-file `artifacts\release` contract,
+both checksum-manifest entries, the four-entry ZIP allowlist, PE metadata and
+canonical PE payload, signature state, and prohibited package-content patterns.
+It has no skip or success fallback for missing package output.
+
+Signed mode normalizes only PE checksum and Authenticode certificate-table bytes
+when linking the signed payload to the deterministic unsigned build. Raw staged
+and reviewed bytes must still match each other, and both must satisfy the
+manifest. This avoids treating signing bytes as build nondeterminism while
+preserving source provenance.
+
+**Current integration state:** Dallas's completed `release.cmd` now produces the
+contractual three-file stage. On 2026-11-25 it completed, after which
+`verify-release.cmd` independently passed the fresh package, including two clean
+builds, tests, exact directory and ZIP allowlists, checksums, canonical PE
+payload, PE versions, default unsigned state, and prohibited-content scan. The
+checked-out `HEAD` is newer than the existing release tag, so exact-tag
+agreement, positive signed mode, published download verification, and the live
+Windows matrix remain outstanding rather than silently assumed.
+
+**Why:** This keeps verification independent from packaging, makes the
+unsigned/signed decision explicit, and ensures incomplete release output cannot
+produce a release-shaped pass.
+
+### 2026-11-25: Rejected release artifacts revision
+**By:** Kane
+**What:** Release packaging is now strict by default. `release.cmd` accepts
+`local` only as an explicit development mode, forbids it in GitHub Actions, and
+otherwise requires a clean checkout with exactly `v<version>` at HEAD. Tag pushes
+must match the GitHub tag ref and SHA; manual dispatch must provide an explicit
+tag input whose resolved commit is HEAD. The tag-only release workflow uploads a
+workflow artifact only after package and independent verification and contains
+no publication or repository-setting operation.
+
+Packaged README and user-guide content is now checked for ZIP-local relative
+links, while excluded resources use explicit GitHub URLs. Public copy no longer
+claims a pending release state or an operational private security-reporting
+channel. The real live-UI capture remains a visible, unresolved publication gate;
+the SVGs are identified only as original concepts. The security policy and
+issue-chooser link now state that private reporting is unavailable pending an
+explicit enable/test/approve cycle.
+
+**Evidence:** `build.cmd` and `test.cmd` passed; strict/default `release.cmd`
+rejected the current untagged HEAD; `release.cmd local` and
+`verify-release.cmd unsigned local` passed. The local package retained exactly
+three stage files and four ZIP entries, with executable SHA-256
+`AE3B6A954C481CD034B439403EFB440FC4D8240E57874C892A3464301D455758` and ZIP
+SHA-256 `14EA7DA294E86A29165B96647080EDAD58E1B59140CDACB2A55338698DCF1978`.
+Local verification is explicitly non-publishable. Strict verification also
+correctly rejected the current candidate because `v0.2.10` points at the older
+tagged commit rather than HEAD.
+
+**Why:** The revision closes the rejected provenance, packaged-document,
+security-channel, and media-evidence paths without changing the package
+allowlist or claiming unavailable live/publication validation.
+
+### 2026-11-25: Second-revision release interface and reporting path
+**By:** Dallas
+**What:** `release.cmd` now invokes its sibling `build.cmd` and `test.cmd`
+through script-relative absolute paths. The release workflow invokes
+`release.cmd` and `verify-release.cmd` by explicit repository-root paths under
+PowerShell, with strict tag provenance and unsigned verification unchanged.
+Public bug and support guidance directs security reporters to `SECURITY.md`,
+states that private reporting is not enabled or verified, and does not advertise
+the unavailable advisory URL or a fallback channel.
+**Why:** This removes PATH and shell ambiguity without weakening the exact
+three-file stage, four-file ZIP, strict/default tag gate, explicit local
+development mode, or future signed verification mode. Security details remain
+withheld until a maintainer verifies and approves a channel; packaging and
+publication gates are still separate, and no release is published or made
+public by these files.
+
+### 2026-11-25: Second release-gate revision
+**By:** Kane
+**What:** CI now invokes the checkout-root `build.cmd`, `test.cmd`,
+`release.cmd`, and `verify-release.cmd` explicitly. Tag/package verification
+remains strict, while `verify-release.cmd unsigned local` remains an explicit
+non-publishable development mode that is forbidden under GitHub Actions.
+
+Unsigned mode validates the current candidate Authenticode state; it is not a
+publication approval. The signed-versus-unsigned choice remains unresolved,
+along with the public-history decision, external private security route,
+real-capture approval, live Windows 11 matrix, and post-publication download
+verification.
+
+**Evidence:** A fresh `release.cmd local` plus
+`verify-release.cmd unsigned local` chain passed, including both native
+test suites, deterministic builds, package hashes/allowlists, PE checks, and
+prohibited-content scans. Strict/default verification exited 1 on the
+current mismatch between tag
+`1801a217865ad8a1b574618190a9542c9c5f1456` and HEAD
+`e43097088f590a370f45646cc4bac96a75c60014`; local mode under
+`GITHUB_ACTIONS=true` also exited 1. CI YAML passed static YAML lint.
+
+**Why:** Verification mode selection is technical candidate evidence and cannot
+substitute for owner approval or the outstanding manual publication gates.
+
+### 2026-11-25: Public launch copy and visual boundary
+**By:** Lambert
+**What:** User-facing download copy uses the approved
+`CodeWindowTabs-v0.2.10-windows.zip` plus `SHA256SUMS.txt` contract, describes the
+current binary as unsigned, and treats a matching checksum as byte identity rather
+than publisher identity. The repository visuals are original accessible SVG
+concepts with synthetic labels, explicitly not captured screenshots. A real
+capture remains an unresolved publication gate and must follow the
+privacy-safe runbook.
+
+Private vulnerability reporting is not yet enabled or verified. Public
+entry points direct users to `SECURITY.md` without soliciting sensitive details.
+Issue forms request Windows, VS Code, monitor, and DPI context while prohibiting
+credentials, private paths, and sensitive window data. GitHub
+description/topics/homepage copy remains local-only in the maintainer checklist.
+
+**Why:** This keeps the first-run experience actionable without pretending that
+the tag is already a published release, that an unsigned binary has publisher
+authentication, or that staged vector art is a real screenshot.
+
+**Next:** Dallas's final package must preserve the documented exact allowlist
+and filenames. Kane must independently verify the final ZIP, hashes, signature
+state, and live-download flow before external publication is proposed.
+
+### 2026-12-10: Validate tray startup as an exact independent state
+**By:** Dallas
+**What:** The `Start with Windows (in tray)` check represents only VSCTabs' exact
+current executable command plus `--tray`. The tray-icon preference remains a
+separate current-user setting and never silently adds or removes the Run entry.
+Stale paths and tray-less commands are displayed as off so enabling the setting
+repairs them with the current deterministic command.
+**Why:** A non-null Run value did not prove that Windows would launch the current
+binary in tray mode. Exact command validation preserves opt-in semantics and
+prevents a stale or moved installation from appearing correctly configured.
+
+### 2026-12-10: Preserve project state across display-DPI layout refreshes
+**By:** Dallas
+**What:** Treat `Project` objects and `ProjectGroup.Projects` order as the stable
+group identity while the `TabStrip` derives physical-pixel geometry, font
+remeasurement, padding, and drag thresholds from the active window's display DPI.
+Reconcile surviving `ToolStripButton` instances instead of recreating them, and
+cancel any pending drag when display DPI changes.
+**Why:** Recreating visual controls while Windows changes monitor/DPI coordinate
+space can orphan input handlers and discard identity. Keeping group state
+canonical separates visual re-layout from project ordering and release state.
