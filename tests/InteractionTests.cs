@@ -44,6 +44,8 @@ namespace VSCTabs
             Run("normal, maximized, and minimized windows restore before project selection",
                 TestRestoreTransitions);
             Run("tab reorder target calculation, identity, and cancellation", TestTabReorder);
+            Run("DPI layout transitions preserve tab identity, order, and hit targets",
+                TestDpiLayoutTransition);
             Run("ToolStrip item and captured mouse routes drive tab reorder", TestTabDragEventRouting);
             Run("group menu Help item opens the built-in end-user popup", TestHelpMenu);
             Run("Help starts unselected and preserves guide selection on reactivation",
@@ -1436,6 +1438,154 @@ namespace VSCTabs
             }
         }
 
+        private static void TestDpiLayoutTransition()
+        {
+            Rectangle work = Screen.PrimaryScreen.WorkingArea;
+            TestWindow first = new TestWindow("DPI A - Visual Studio Code",
+                new Rectangle(work.Left + 60, work.Top + 65, 620, 380));
+            TestWindow second = new TestWindow("DPI B - Visual Studio Code",
+                new Rectangle(work.Left + 125, work.Top + 105, 620, 380));
+            TestWindow third = new TestWindow("DPI C - Visual Studio Code",
+                new Rectangle(work.Left + 190, work.Top + 145, 620, 380));
+            var launcher = new VsCodeLauncher(new TestExecutableStore(new string[0]),
+                delegate(string path) { return false; },
+                delegate(string path) { return false; },
+                delegate(ProcessStartInfo start) { return true; },
+                @"C:\Local AppData", @"C:\Program Files", @"C:\Program Files (x86)");
+            var handles = new List<IntPtr> { first.Handle, second.Handle, third.Handle };
+            var strip = new TabStrip(delegate { return handles; }, launcher);
+            try
+            {
+                strip.Show();
+                Pump();
+                ((System.Windows.Forms.Timer)GetField(strip, "timer")).Stop();
+                var group = (ProjectGroup)GetField(strip, "group");
+                group.Scan(handles, first.Handle);
+                Project a = group.Projects.Single(item => item.Window == first.Handle);
+                Project b = group.Projects.Single(item => item.Window == second.Handle);
+                Project c = group.Projects.Single(item => item.Window == third.Handle);
+                Assert(group.Reorder(c, 0), "The DPI test could not establish a custom tab order.");
+                group.Select(a, false, false);
+                Assert(group.Active == a, "The DPI test could not select its transition window.");
+                Invoke(strip, "RebuildTabs");
+                Invoke(strip, "PositionStripAtDpi", 96u);
+                var tabs = (ToolStrip)GetField(strip, "tabs");
+                var grip = (Label)GetField(strip, "grip");
+                var menuButton = (Button)GetField(strip, "menuButton");
+                tabs.PerformLayout();
+
+                Project[] before = group.Projects.ToArray();
+                Dictionary<Project, ToolStripButton> buttons =
+                    tabs.Items.OfType<ToolStripButton>()
+                        .Where(item => item.Tag is Project)
+                        .ToDictionary(item => (Project)item.Tag);
+                ToolStripButton plus = tabs.Items.OfType<ToolStripButton>()
+                    .Single(item => item.Name == "newWindowTab");
+                Font beforeFont = (Font)GetField(strip, "tabFont");
+
+                Screen secondary = Screen.AllScreens.FirstOrDefault(
+                    screen => screen.DeviceName != Screen.PrimaryScreen.DeviceName);
+                if (secondary != null)
+                {
+                    Rectangle area = secondary.WorkingArea;
+                    first.Bounds = new Rectangle(area.Left + Math.Min(40, area.Width / 10),
+                        area.Top + Math.Min(100, area.Height / 8),
+                        Math.Min(first.Width, area.Width), Math.Min(first.Height,
+                            area.Height - ProjectGroup.StripHeightForDpi(
+                                Native.GetDpiForWindow(first.Handle))));
+                    for (int attempt = 0; attempt < 20 &&
+                        Screen.FromRectangle(group.Body).DeviceName != secondary.DeviceName;
+                        attempt++) Pump();
+                    Assert(group.Active == a && group.Projects.SequenceEqual(before),
+                        "A physical monitor transition changed project identity or tab order: " +
+                        (group.Active == a) + ", " + group.Projects.SequenceEqual(before) + ".");
+                    Assert(Screen.FromRectangle(group.Body).DeviceName == secondary.DeviceName &&
+                        Screen.FromRectangle(strip.Bounds).DeviceName == secondary.DeviceName &&
+                        strip.Left == group.Body.Left &&
+                        Math.Abs(strip.Bottom - group.Body.Top) <= 1,
+                        "The strip did not track the active body in physical coordinates " +
+                        "on the other monitor.");
+                    foreach (Project project in before)
+                        Assert(Object.ReferenceEquals(buttons[project],
+                            tabs.Items.OfType<ToolStripButton>().Single(
+                                item => Object.ReferenceEquals(item.Tag, project))),
+                            "A physical monitor transition recreated a surviving project tab.");
+                }
+
+                Invoke(strip, "PositionStripAtDpi", 144u);
+                tabs.PerformLayout();
+                TabStripLayout high = TabStripLayout.ForDpi(144);
+                Assert(strip.Height == high.StripHeight &&
+                    grip.Height == high.StripHeight &&
+                    tabs.Height == high.StripHeight &&
+                    menuButton.Height == high.StripHeight &&
+                    menuButton.Width == high.StripHeight + high.MenuButtonExtraWidth,
+                    "The 150-percent layout did not apply one consistent strip geometry.");
+                Assert(buttons[a].Padding.Left == high.ProjectHorizontalPadding &&
+                    plus.Padding.Left == high.NewWindowHorizontalPadding &&
+                    buttons[a].Margin == high.ProjectMargin,
+                    "Tab padding and margins stayed in the wrong DPI coordinate space.");
+                Assert(!Object.ReferenceEquals(beforeFont, GetField(strip, "tabFont")) &&
+                    tabs.Font.SizeInPoints == 9F && tabs.Font.Unit == GraphicsUnit.Point,
+                    "A monitor transition reused a stale font object or changed its point size: " +
+                    Object.ReferenceEquals(beforeFont, GetField(strip, "tabFont")) + ", " +
+                    tabs.Font.SizeInPoints + " " + tabs.Font.Unit + ".");
+                Assert(group.Active != null && group.Projects.SequenceEqual(before),
+                    "A DPI layout transition changed the active project or managed order.");
+                Project[] displayed = tabs.Items.OfType<ToolStripButton>()
+                    .Where(item => item.Tag is Project)
+                    .Select(item => (Project)item.Tag).ToArray();
+                Assert(displayed.SequenceEqual(before),
+                    "The displayed tab order diverged from managed project identity.");
+                foreach (Project project in before)
+                    Assert(Object.ReferenceEquals(
+                        buttons[project], tabs.Items.OfType<ToolStripButton>()
+                            .Single(item => Object.ReferenceEquals(item.Tag, project))),
+                        "A DPI transition recreated or retagged a surviving project tab.");
+                ToolStripButton hitTarget = buttons[b];
+                Point hit = new Point(hitTarget.Bounds.Left + hitTarget.Bounds.Width / 2,
+                    hitTarget.Bounds.Top + hitTarget.Bounds.Height / 2);
+                Assert(tabs.GetItemAt(hit) == hitTarget,
+                    "A high-DPI tab's client hit target did not map back to its project.");
+
+                var gesture = (DragGesture)GetField(strip, "tabDrag");
+                Assert(gesture.Threshold == high.DragThreshold &&
+                    gesture.Begin(true, true, tabs.PointToScreen(hit), Point.Empty) &&
+                    gesture.PointerPending,
+                    "The high-DPI drag threshold or coordinate-space press state was wrong.");
+                Project[] beforeRevert = group.Projects.ToArray();
+                Invoke(strip, "PositionStripAtDpi", 96u);
+                Assert(!gesture.PointerPending && !gesture.Dragging &&
+                    gesture.Threshold == TabStripLayout.ForDpi(96).DragThreshold &&
+                    group.Projects.SequenceEqual(beforeRevert),
+                    "Crossing DPI canceled neither stale input safely nor preserved tab order.");
+
+                Assert(group.Reorder(a, 2), "The DPI test could not reorder after a transition.");
+                Invoke(strip, "RebuildTabs");
+                tabs.PerformLayout();
+                Project[] afterReorder = group.Projects.ToArray();
+                Assert(tabs.Items.OfType<ToolStripButton>()
+                    .Where(item => item.Tag is Project)
+                    .Select(item => (Project)item.Tag)
+                    .SequenceEqual(afterReorder),
+                    "Rebuilding after a DPI transition lost the requested tab order.");
+                foreach (Project project in afterReorder)
+                    Assert(Object.ReferenceEquals(buttons[project],
+                        tabs.Items.OfType<ToolStripButton>().Single(
+                            item => Object.ReferenceEquals(item.Tag, project))) &&
+                        !buttons[project].IsDisposed,
+                        "An ordinary tab rebuild disposed or replaced a surviving project item.");
+            }
+            finally
+            {
+                if (!strip.IsDisposed) strip.Dispose();
+                first.Close();
+                second.Close();
+                third.Close();
+                Pump();
+            }
+        }
+
         private static void TestTabDragEventRouting()
         {
             const int wmMouseMove = 0x0200;
@@ -1769,7 +1919,6 @@ namespace VSCTabs
             {
                 strip.Show();
                 Pump();
-                var group = (ProjectGroup)GetField(strip, "group");
                 var grip = (Label)GetField(strip, "grip");
                 var tabs = (ToolStrip)GetField(strip, "tabs");
                 var menuButton = (Button)GetField(strip, "menuButton");
@@ -1783,11 +1932,14 @@ namespace VSCTabs
                 Invoke(strip, "PositionStrip");
                 strip.PerformLayout();
 
-                int height = group.StripHeight;
-                Assert(height == 36 && strip.Height == height &&
+                int height = TabStripLayout.ForDpi(
+                    Native.GetDpiForWindow(strip.Handle)).StripHeight;
+                Assert(strip.Height == height &&
                     grip.Height == height && tabs.Height == height &&
                     menuButton.Height == height,
-                    "The no-active strip retained a prior high-DPI form or control height.");
+                    "The no-active strip retained a prior high-DPI form or control height: " +
+                    height + ", form " + strip.Height + ", grip " + grip.Height +
+                    ", tabs " + tabs.Height + ", menu " + menuButton.Height + ".");
                 Assert(tabs.ClientRectangle.Contains(plus.Bounds),
                     "The no-active new-window item was not fully contained by the strip.");
                 Assert(tabs.Right == menuButton.Left &&

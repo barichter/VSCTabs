@@ -108,6 +108,10 @@ That executable reflects the current checkout, not necessarily the frozen
 5. Tray access is off by default. To enable it, open the three-dot menu, choose
    **Settings**, and turn on **Show tray icon**.
 
+The strip follows the active VS Code window in physical screen coordinates. When
+the group crosses monitors, VSCTabs remeasures its row, typography, margins, and
+drag tolerance for the target display without recreating surviving project tabs.
+
 The tray icon is optional because not every user wants another notification-area
 resident. When enabled, it gives you a restore point for a hidden tab strip.
 Hiding the strip clears its screen space and visual distraction without exiting

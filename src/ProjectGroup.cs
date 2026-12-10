@@ -97,8 +97,13 @@ namespace VSCTabs
             get
             {
                 uint dpi = Active == null ? 96u : Native.GetDpiForWindow(Active.Window);
-                return Math.Max(32, (int)Math.Round(36 * Math.Max(96u, dpi) / 96.0));
+                return StripHeightForDpi(dpi);
             }
+        }
+
+        internal static int StripHeightForDpi(uint dpi)
+        {
+            return Math.Max(32, (int)Math.Round(36 * Math.Max(96u, dpi) / 96.0));
         }
 
         internal void Scan(IEnumerable<IntPtr> handles)
@@ -217,9 +222,12 @@ namespace VSCTabs
 
             bool useInitial = initial || Body.IsEmpty;
             bool candidateMax = useInitial ? wasMax : Maximized;
-            Rectangle candidateNormal = useInitial ? Fit(Native.Bounds(next.Window), false) : normalBody;
+            uint nextDpi = Native.GetDpiForWindow(next.Window);
+            Rectangle candidateNormal = Fit(
+                useInitial ? Native.Bounds(next.Window) : normalBody, false, nextDpi);
             Rectangle candidateBody = useInitial || !candidateMax ? (useInitial ? candidateNormal : Body) :
-                Fit(Body, true);
+                Fit(Body, true, nextDpi);
+            candidateBody = Fit(candidateBody, candidateMax, nextDpi);
             if (candidateNormal.IsEmpty && !candidateMax) candidateNormal = candidateBody;
             if (!placeWindow(next.Window, candidateBody))
             {
@@ -262,13 +270,29 @@ namespace VSCTabs
         // All group geometry is expressed as the visible VS Code body in physical screen pixels.
         private Rectangle Fit(Rectangle body, bool maximize)
         {
+            return Fit(body, maximize, Active == null ? 96u :
+                Native.GetDpiForWindow(Active.Window));
+        }
+
+        private Rectangle Fit(Rectangle body, bool maximize, uint dpi)
+        {
             Rectangle work = Screen.FromRectangle(body).WorkingArea;
-            int strip = StripHeight;
-            if (maximize) return Rectangle.FromLTRB(work.Left, work.Top + strip, work.Right, work.Bottom);
-            int width = Math.Min(Math.Max(300, body.Width), work.Width);
-            int height = Math.Min(Math.Max(180, body.Height), Math.Max(180, work.Height - strip));
+            return FitToWorkingArea(body, work, maximize, StripHeightForDpi(dpi));
+        }
+
+        internal static Rectangle FitToWorkingArea(Rectangle body, Rectangle work,
+            bool maximize, int stripHeight)
+        {
+            if (stripHeight < 0) throw new ArgumentOutOfRangeException("stripHeight");
+            if (maximize) return Rectangle.FromLTRB(work.Left, work.Top + stripHeight,
+                work.Right, work.Bottom);
+            int width = Math.Min(Math.Max(Math.Min(300, work.Width), body.Width), work.Width);
+            int availableHeight = Math.Max(0, work.Height - stripHeight);
+            int height = Math.Min(Math.Max(Math.Min(180, availableHeight), body.Height),
+                availableHeight);
             return new Rectangle(Math.Max(work.Left, Math.Min(body.X, work.Right - width)),
-                Math.Max(work.Top + strip, Math.Min(body.Y, work.Bottom - height)), width, height);
+                Math.Max(work.Top + stripHeight,
+                    Math.Min(body.Y, work.Bottom - height)), width, height);
         }
 
         internal void Observe()
@@ -320,12 +344,12 @@ namespace VSCTabs
                 Body = actual;
                 normalBody = actual;
             }
-            // Native title-bar drags and Snap can put the top edge against the work area.
-            // Reserve the tab row once the user's drag finishes.
+            // Native drags and Snap can cross into a differently sized monitor.
+            // Fit only after mouse capture ends so the user's gesture remains direct.
             if (Native.GetAsyncKeyState(1) >= 0)
             {
-                var work = Screen.FromRectangle(Body).WorkingArea;
-                if (Body.Top - StripHeight < work.Top)
+                var candidate = Fit(Body, false);
+                if (candidate != Body)
                 {
                     Native.Placement previous;
                     if (!Native.TryCapture(Active.Window, out previous))
@@ -335,8 +359,6 @@ namespace VSCTabs
                             "\" while reserving the tab row. Move it slightly and try again.");
                         return;
                     }
-                    int bottom = Math.Max(work.Top + StripHeight + 180, Body.Bottom);
-                    var candidate = Rectangle.FromLTRB(Body.Left, work.Top + StripHeight, Body.Right, bottom);
                     if (placeWindow(Active.Window, candidate))
                     {
                         Body = candidate;
@@ -400,6 +422,7 @@ namespace VSCTabs
             var baseBody = Maximized ? Fit(normalBody, false) : Body;
             var candidate = new Rectangle(point.X - Math.Min(offset.X, baseBody.Width - 24),
                 point.Y - offset.Y + StripHeight, baseBody.Width, baseBody.Height);
+            candidate = Fit(candidate, false);
             if (!placeWindow(Active.Window, candidate))
             {
                 bool recovered = Native.TryRestorePlacement(Active.Window, previous, previousBounds);

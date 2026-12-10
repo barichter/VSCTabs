@@ -8,6 +8,52 @@ using System.Windows.Forms;
 
 namespace VSCTabs
 {
+    internal struct TabStripLayout
+    {
+        internal readonly uint Dpi;
+        internal readonly int StripWidth;
+        internal readonly int StripHeight;
+        internal readonly int MenuButtonExtraWidth;
+        internal readonly int ProjectHorizontalPadding;
+        internal readonly int NewWindowHorizontalPadding;
+        internal readonly int DragThreshold;
+
+        private TabStripLayout(uint dpi)
+        {
+            Dpi = Math.Max(96u, dpi);
+            StripWidth = Scale(500, Dpi);
+            StripHeight = ProjectGroup.StripHeightForDpi(Dpi);
+            MenuButtonExtraWidth = Scale(4, Dpi);
+            ProjectHorizontalPadding = Scale(8, Dpi);
+            NewWindowHorizontalPadding = Scale(9, Dpi);
+            DragThreshold = Scale(4, Dpi);
+        }
+
+        internal static TabStripLayout ForDpi(uint dpi)
+        {
+            return new TabStripLayout(dpi);
+        }
+
+        internal Padding ProjectMargin
+        {
+            get
+            {
+                return new Padding(Scale(1, Dpi), Scale(2, Dpi),
+                    Scale(1, Dpi), Scale(1, Dpi));
+            }
+        }
+
+        internal Padding NewWindowMargin
+        {
+            get { return ProjectMargin; }
+        }
+
+        private static int Scale(int value, uint dpi)
+        {
+            return (int)Math.Round(value * dpi / 96.0);
+        }
+    }
+
     internal sealed class TabStrip : Form
     {
         private readonly ProjectGroup group = new ProjectGroup();
@@ -46,7 +92,7 @@ namespace VSCTabs
             new ToolStripMenuItem("Settings");
         private readonly ToolStripMenuItem trayIconSetting =
             new ToolStripMenuItem("Show tray icon");
-        private readonly Font tabFont = new Font("Segoe UI", 9F);
+        private Font tabFont = new Font("Segoe UI", 9F);
         private readonly DragGesture groupDrag = new DragGesture(4);
         private readonly DragGesture tabDrag = new DragGesture(4);
         private Icon trayIcon;
@@ -67,7 +113,10 @@ namespace VSCTabs
         private bool resourcesDisposed;
         private bool stackWarningShown;
         private bool trayIconEnabled;
+        private bool dpiRefreshPending;
         private string pendingWarning;
+        private uint appliedDpi;
+        private int locationUpdateVersion;
         private int ticks;
 
         internal TabStrip(Func<List<IntPtr>> discoverWindows, VsCodeLauncher vsCodeLauncher)
@@ -299,6 +348,32 @@ namespace VSCTabs
         protected override bool ShowWithoutActivation { get { return true; } }
         internal bool StartsInTray { get { return stripHiddenByUser && trayIconEnabled; } }
 
+        protected override void WndProc(ref Message message)
+        {
+            const int wmDpiChanged = 0x02e0;
+            const int wmDpiChangedAfterParent = 0x02e3;
+            base.WndProc(ref message);
+            if (message.Msg != wmDpiChanged && message.Msg != wmDpiChangedAfterParent) return;
+            if (closing || !IsHandleCreated || dpiRefreshPending) return;
+            dpiRefreshPending = true;
+            try
+            {
+                BeginInvoke(new Action(delegate
+                {
+                    dpiRefreshPending = false;
+                    if (!closing)
+                    {
+                        ApplyStripLayout(GetLayoutDpi(), true);
+                        PositionStrip();
+                    }
+                }));
+            }
+            catch (InvalidOperationException)
+            {
+                dpiRefreshPending = false;
+            }
+        }
+
         private Icon LoadApplicationIcon()
         {
             try
@@ -478,15 +553,22 @@ namespace VSCTabs
 
         private void WindowLocationChanged(IntPtr window)
         {
-            if (closing || !IsHandleCreated || locationUpdatePending ||
-                group.Active == null || window != group.Active.Window) return;
+            if (closing || !IsHandleCreated || group.Active == null ||
+                window != group.Active.Window && window != Native.GetForegroundWindow()) return;
+            locationUpdateVersion++;
+            if (locationUpdatePending) return;
             locationUpdatePending = true;
             try
             {
                 BeginInvoke(new Action(delegate
                 {
+                    int version;
+                    do
+                    {
+                        version = locationUpdateVersion;
+                        if (!closing) UpdateGroup(false);
+                    } while (!closing && version != locationUpdateVersion);
                     locationUpdatePending = false;
-                    if (!closing) UpdateGroup(false);
                 }));
             }
             catch (InvalidOperationException)
@@ -916,86 +998,189 @@ namespace VSCTabs
             try
             {
                 ResetTabDrag();
-                while (tabs.Items.Count > 0) tabs.Items[0].Dispose();
+                var desired = new List<ToolStripItem>();
                 if (group.Projects.Count == 0)
-                    tabs.Items.Add(new ToolStripLabel("Open a VS Code window to start") { ForeColor = ForeColor });
+                {
+                    ToolStripLabel empty = tabs.Items.OfType<ToolStripLabel>().FirstOrDefault();
+                    if (empty == null)
+                        empty = new ToolStripLabel("Open a VS Code window to start");
+                    empty.Text = "Open a VS Code window to start";
+                    empty.ForeColor = ForeColor;
+                    empty.Font = tabFont;
+                    desired.Add(empty);
+                }
                 foreach (var entry in group.Projects)
                 {
                     var project = entry;
+                    ToolStripButton tab = tabs.Items.OfType<ToolStripButton>()
+                        .FirstOrDefault(item => Object.ReferenceEquals(item.Tag, project));
+                    if (tab == null) tab = CreateProjectTab(project);
                     string label = Project.Label(project.Title);
-                    var tab = new ToolStripButton(label.Length > 40 ? label.Substring(0, 37) + "..." : label);
+                    tab.Text = label.Length > 40 ? label.Substring(0, 37) + "..." : label;
                     tab.AccessibleName = label;
-                    tab.AutoToolTip = false;
                     tab.ToolTipText = project.Title;
-                    tab.DisplayStyle = ToolStripItemDisplayStyle.Text;
-                    tab.ForeColor = Color.WhiteSmoke;
                     tab.Checked = project == group.Active;
-                    tab.Margin = new Padding(1, 2, 1, 1);
-                    tab.Padding = new Padding(8, 0, 8, 0);
-                    tab.Tag = project;
-                    tab.MouseDown += delegate(object sender, MouseEventArgs e)
-                    {
-                        BeginTabDrag(tab, project, e);
-                    };
-                    tab.Click += delegate
-                    {
-                        if (suppressNextTabClick)
-                        {
-                            suppressNextTabClick = false;
-                            return;
-                        }
-                        group.Select(project, false, true);
-                        // Wait for ToolStrip to finish dispatching this click before replacing its items.
-                        BeginInvoke(new Action(delegate
-                        {
-                            UpdateGroup(false);
-                            if (group.Active == project) RestoreProjectFocusIfOwned();
-                        }));
-                    };
-                    tab.MouseUp += delegate(object sender, MouseEventArgs e)
-                    {
-                        if (e.Button != MouseButtons.Right) return;
-                        releaseTab.Tag = project;
-                        releaseTab.Enabled = project.Alive && group.Projects.Contains(project);
-                        tabMenu.Show(Cursor.Position);
-                    };
-                    tabs.Items.Add(tab);
+                    ApplyTabLayout(tab, TabStripLayout.ForDpi(appliedDpi));
+                    desired.Add(tab);
                 }
-                var newWindow = new ToolStripButton("+");
-                newWindow.AccessibleName = "New VS Code window";
-                newWindow.AutoToolTip = false;
-                newWindow.ToolTipText = "Open a new VS Code window";
-                newWindow.DisplayStyle = ToolStripItemDisplayStyle.Text;
-                newWindow.ForeColor = Color.WhiteSmoke;
-                newWindow.Margin = new Padding(1, 2, 1, 1);
-                newWindow.Padding = new Padding(9, 0, 9, 0);
-                newWindow.Overflow = ToolStripItemOverflow.Never;
-                newWindow.Click += delegate
+
+                ToolStripButton newWindow = tabs.Items.OfType<ToolStripButton>()
+                    .FirstOrDefault(item => item.Name == "newWindowTab");
+                if (newWindow == null)
                 {
-                    ShowLaunchMenu(tabs, new Point(newWindow.Bounds.Left, newWindow.Bounds.Bottom));
-                };
-                tabs.Items.Add(newWindow);
+                    var created = new ToolStripButton("+");
+                    created.Name = "newWindowTab";
+                    created.AccessibleName = "New VS Code window";
+                    created.AutoToolTip = false;
+                    created.ToolTipText = "Open a new VS Code window";
+                    created.DisplayStyle = ToolStripItemDisplayStyle.Text;
+                    created.ForeColor = Color.WhiteSmoke;
+                    created.Overflow = ToolStripItemOverflow.Never;
+                    created.Click += delegate
+                    {
+                        ShowLaunchMenu(tabs, new Point(created.Bounds.Left,
+                            created.Bounds.Bottom));
+                    };
+                    newWindow = created;
+                }
+                ApplyTabLayout(newWindow, TabStripLayout.ForDpi(appliedDpi));
+                desired.Add(newWindow);
+
+                foreach (ToolStripItem existing in tabs.Items.Cast<ToolStripItem>().ToArray())
+                    if (!desired.Any(item => Object.ReferenceEquals(item, existing)))
+                    {
+                        tabs.Items.Remove(existing);
+                        existing.Dispose();
+                    }
+                for (int index = 0; index < desired.Count; index++)
+                {
+                    ToolStripItem item = desired[index];
+                    int existingIndex = tabs.Items.IndexOf(item);
+                    if (existingIndex == index) continue;
+                    if (existingIndex >= 0) tabs.Items.RemoveAt(existingIndex);
+                    if (index < tabs.Items.Count) tabs.Items.Insert(index, item);
+                    else tabs.Items.Add(item);
+                }
                 group.Changed = false;
             }
             finally { tabs.ResumeLayout(); }
         }
 
+        private ToolStripButton CreateProjectTab(Project project)
+        {
+            var tab = new ToolStripButton();
+            tab.AutoToolTip = false;
+            tab.DisplayStyle = ToolStripItemDisplayStyle.Text;
+            tab.ForeColor = Color.WhiteSmoke;
+            tab.Tag = project;
+            tab.MouseDown += delegate(object sender, MouseEventArgs e)
+            {
+                BeginTabDrag(tab, project, e);
+            };
+            tab.Click += delegate
+            {
+                if (suppressNextTabClick)
+                {
+                    suppressNextTabClick = false;
+                    return;
+                }
+                group.Select(project, false, true);
+                BeginInvoke(new Action(delegate
+                {
+                    UpdateGroup(false);
+                    if (group.Active == project) RestoreProjectFocusIfOwned();
+                }));
+            };
+            tab.MouseUp += delegate(object sender, MouseEventArgs e)
+            {
+                if (e.Button != MouseButtons.Right) return;
+                releaseTab.Tag = project;
+                releaseTab.Enabled = project.Alive && group.Projects.Contains(project);
+                tabMenu.Show(Cursor.Position);
+            };
+            return tab;
+        }
+
+        private uint GetLayoutDpi()
+        {
+            uint dpi = 0;
+            if (group.Active != null) dpi = Native.GetDpiForWindow(group.Active.Window);
+            else if (IsHandleCreated) dpi = Native.GetDpiForWindow(Handle);
+            return Math.Max(96u, dpi);
+        }
+
+        private TabStripLayout ApplyStripLayout(uint dpi, bool forceFontRefresh)
+        {
+            TabStripLayout layout = TabStripLayout.ForDpi(dpi);
+            bool changed = appliedDpi != layout.Dpi;
+            if ((changed || forceFontRefresh) && appliedDpi != 0)
+            {
+                if (tabDrag.PointerPending) CancelTabDrag();
+                if (groupDrag.PointerPending) EndGroupDrag(false);
+            }
+            groupDrag.SetThreshold(layout.DragThreshold);
+            tabDrag.SetThreshold(layout.DragThreshold);
+            if (forceFontRefresh || changed)
+            {
+                Font previous = tabFont;
+                var replacement = new Font(previous.FontFamily, previous.SizeInPoints,
+                    previous.Style);
+                tabFont = replacement;
+                Font = replacement;
+                tabs.Font = replacement;
+                grip.Font = replacement;
+                menuButton.Font = replacement;
+                menu.Font = replacement;
+                trayMenu.Font = replacement;
+                tabMenu.Font = replacement;
+                launchMenu.Font = replacement;
+                tabs.OverflowButton.DropDown.Font = replacement;
+                previous.Dispose();
+            }
+            appliedDpi = layout.Dpi;
+            foreach (ToolStripButton button in tabs.Items.OfType<ToolStripButton>())
+                ApplyTabLayout(button, layout);
+            foreach (ToolStripLabel label in tabs.Items.OfType<ToolStripLabel>())
+                label.Font = tabFont;
+            tabs.PerformLayout();
+            return layout;
+        }
+
+        private static void ApplyTabLayout(ToolStripButton button, TabStripLayout layout)
+        {
+            bool newWindow = button.Name == "newWindowTab";
+            button.Margin = newWindow ? layout.NewWindowMargin : layout.ProjectMargin;
+            int horizontal = newWindow ? layout.NewWindowHorizontalPadding :
+                layout.ProjectHorizontalPadding;
+            button.Padding = new Padding(horizontal, 0, horizontal, 0);
+        }
+
         private void PositionStrip()
         {
+            PositionStripAtDpi(GetLayoutDpi());
+        }
+
+        private void PositionStripAtDpi(uint dpi)
+        {
+            TabStripLayout layout = ApplyStripLayout(dpi, false);
             if (stripHiddenByUser)
             {
                 if (Visible) Hide();
                 return;
             }
             var active = group.Active;
-            int h = group.StripHeight;
+            int h = layout.StripHeight;
             grip.Width = h;
-            menuButton.Width = h + 4;
+            menuButton.Width = h + layout.MenuButtonExtraWidth;
             menuButton.Height = h;
             if (active == null)
             {
-                if (Width != 500) Width = 500;
-                if (Height != h) Height = h;
+                Rectangle work = Screen.FromControl(this).WorkingArea;
+                int width = Math.Min(layout.StripWidth, work.Width);
+                var idleDesired = new Rectangle(
+                    Math.Max(work.Left, Math.Min(Left, work.Right - width)),
+                    Math.Max(work.Top, Math.Min(Top, work.Bottom - h)), width, h);
+                if (Bounds != idleDesired) Bounds = idleDesired;
                 if (grip.Height != h) grip.Height = h;
                 if (tabs.Height != h) tabs.Height = h;
                 if (!Visible) Show();

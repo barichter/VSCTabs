@@ -80,6 +80,11 @@ downloaded files is not acceptable.
 The three-dot button contains group actions. Right-clicking a tab contains actions
 for that project.
 
+When the active window moves between monitors, VSCTabs updates the strip to that
+monitor's DPI and fits group geometry inside the current Windows working area.
+An in-progress tab drag is canceled if DPI changes during the gesture so it
+cannot commit an old order or retain stale mouse coordinates.
+
 Help opens with **Close** focused. Press **Tab** to move between the guide and
 **Close**. You can scroll, select, and copy guide text with the usual Windows
 controls and **Ctrl+C**. Press **Enter** or **Escape** to close Help, even while
@@ -218,6 +223,8 @@ top-level windows in supported locations are guaranteed to be discovered.
 
 - Activate the affected VS Code window once.
 - Move it slightly, then retry.
+- If this happened while moving between displays, finish the drag and retry the
+  action; VSCTabs cancels mouse capture when the monitor DPI changes.
 - Check unusual display scaling, monitor arrangements, remote-desktop
   restrictions, or a window owned by another Windows session.
 - Release the tab if that window needs to be managed independently.

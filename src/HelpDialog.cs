@@ -21,6 +21,8 @@ Reorder projects
 Move and resize
   Drag the dotted grip or blank strip space to move the group. Resize the visible
   VS Code window to change the shared size.
+  Crossing monitors remeasures the strip for the target DPI. A tab drag in progress
+  is canceled before stale coordinates or order can be committed.
 
 Maximize or restore
   Double-click the dotted grip, or use the three-dot group menu.

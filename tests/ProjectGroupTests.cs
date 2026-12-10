@@ -18,6 +18,8 @@ namespace VSCTabs
             Application.SetCompatibleTextRenderingDefault(false);
             Run("group discovery, switching, release, reinclude, geometry, and restoration", TestGroupLifecycle);
             Run("failed placement preserves the valid group state and warning is deduplicated", TestFailedPlacement);
+            Run("DPI strip height and multi-monitor geometry stay in physical pixels",
+                TestDpiGeometry);
             if (failures == 0) Console.WriteLine("All VSCTabs tests passed.");
             else Console.Error.WriteLine(failures + " test group(s) failed.");
             return failures == 0 ? 0 : 1;
@@ -203,6 +205,37 @@ namespace VSCTabs
                 second.Close();
                 Pump();
             }
+        }
+
+        private static void TestDpiGeometry()
+        {
+            Assert(ProjectGroup.StripHeightForDpi(0) == 36 &&
+                ProjectGroup.StripHeightForDpi(96) == 36 &&
+                ProjectGroup.StripHeightForDpi(120) == 45 &&
+                ProjectGroup.StripHeightForDpi(144) == 54 &&
+                ProjectGroup.StripHeightForDpi(192) == 72,
+                "DPI strip-height scaling changed outside the expected physical-pixel table.");
+
+            Rectangle rightMonitor = new Rectangle(1920, -120, 1920, 1200);
+            Rectangle oversize = new Rectangle(3300, -260, 2200, 1500);
+            Rectangle fit = ProjectGroup.FitToWorkingArea(
+                oversize, rightMonitor, false, ProjectGroup.StripHeightForDpi(144));
+            Assert(fit == new Rectangle(1920, -66, 1920, 1146),
+                "A large body was not fitted to the target monitor with its high-DPI strip row.");
+            Assert(rightMonitor.Contains(fit) && fit.Top - rightMonitor.Top == 54,
+                "Fitted group geometry escaped the target monitor or covered the tab row.");
+
+            Rectangle leftMonitor = new Rectangle(-2560, 0, 2560, 1400);
+            Rectangle leftFit = ProjectGroup.FitToWorkingArea(
+                new Rectangle(-3000, -200, 3000, 1800), leftMonitor, false,
+                ProjectGroup.StripHeightForDpi(192));
+            Assert(leftFit == new Rectangle(-2560, 72, 2560, 1328),
+                "Negative monitor coordinates were converted or clamped incorrectly.");
+
+            Rectangle maximized = ProjectGroup.FitToWorkingArea(
+                oversize, rightMonitor, true, 54);
+            Assert(maximized == Rectangle.FromLTRB(1920, -66, 3840, 1080),
+                "Maximized group geometry did not reserve exactly the target DPI strip height.");
         }
 
         private static bool BoundsEqual(Rectangle first, Rectangle second, int tolerance)
