@@ -63,6 +63,8 @@ namespace VSCTabs
         private readonly ITraySettingsStore traySettingsStore;
         private readonly Action<Form> showHelp;
         private readonly Action<string> warningObserver;
+        private readonly System.Threading.SynchronizationContext commandSynchronizationContext;
+        private readonly int commandThreadId;
         private readonly Timer timer = new Timer();
         private readonly ToolStrip tabs = new ProjectTabs();
         private readonly Label grip = new Label();
@@ -137,6 +139,16 @@ namespace VSCTabs
             if (vsCodeLauncher == null) throw new ArgumentNullException("vsCodeLauncher");
             if (startup == null) throw new ArgumentNullException("startup");
             if (traySettings == null) throw new ArgumentNullException("traySettings");
+            System.Threading.SynchronizationContext synchronizationContext =
+                System.Threading.SynchronizationContext.Current;
+            if (synchronizationContext == null)
+            {
+                synchronizationContext = new WindowsFormsSynchronizationContext();
+                System.Threading.SynchronizationContext
+                    .SetSynchronizationContext(synchronizationContext);
+            }
+            commandSynchronizationContext = synchronizationContext;
+            commandThreadId = System.Threading.Thread.CurrentThread.ManagedThreadId;
             discover = discoverWindows;
             launcher = vsCodeLauncher;
             showHelp = helpDialog;
@@ -347,6 +359,26 @@ namespace VSCTabs
 
         protected override bool ShowWithoutActivation { get { return true; } }
         internal bool StartsInTray { get { return stripHiddenByUser && trayIconEnabled; } }
+
+        internal void ReceiveSingleInstanceCommand(SingleInstanceCommand command)
+        {
+            if (System.Threading.Thread.CurrentThread.ManagedThreadId != commandThreadId)
+            {
+                try
+                {
+                    commandSynchronizationContext.Post(delegate(object state)
+                    {
+                        ReceiveSingleInstanceCommand(command);
+                    }, null);
+                }
+                catch (InvalidOperationException)
+                {
+                }
+                return;
+            }
+            if (closing || IsDisposed) return;
+            SingleInstanceCommandPath.Dispatch(command, ShowTabStrip);
+        }
 
         protected override void WndProc(ref Message message)
         {

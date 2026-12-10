@@ -107,6 +107,11 @@ retained, window discovery continues, and the timer keeps processing. The tray
 icon is the route back to **Show tab strip**, so hiding is unavailable while the
 icon is disabled. The strip stays hidden until you show it again.
 
+Launching VSCTabs normally a second time does not start another copy. It asks the
+existing instance to show the tab strip. The internal `--tray` command used by
+Windows startup is deliberately different: it exits immediately when an instance
+already owns the session and leaves that instance's visibility unchanged.
+
 To make every managed window independent instead, choose **Release all windows**
 from the three-dot menu. This restores the windows and hides the strip without
 quitting VSCTabs or removing its tray icon. Released windows stay excluded from

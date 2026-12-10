@@ -67,6 +67,9 @@ Hiding removes the tab strip from the screen when you want an unobstructed view.
 It does not exit VSCTabs, release the managed windows, or stop discovery and
 group tracking. The tray icon is what lets you bring the strip back, so hiding is
 available only while that icon is enabled.
+Launching VSCTabs again normally shows the existing strip instead of starting a
+second copy. A Windows startup launch with the tray switch leaves an existing
+instance unchanged.
 
 Start with Windows (in tray) is off by default. When enabled, VSCTabs
 stores one Run command for the current Windows user so Windows starts the quoted

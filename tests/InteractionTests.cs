@@ -22,6 +22,9 @@ namespace VSCTabs
             if (args != null && args.Length > 0 &&
                 args[0] == "--registry-persistence-probe")
                 return RunRegistryPersistenceProbe(args);
+            if (args != null && args.Length > 0 &&
+                args[0] == "--single-instance-probe")
+                return RunSingleInstanceProbe(args);
             Application.EnableVisualStyles();
             Application.SetCompatibleTextRenderingDefault(false);
             Run("drag gesture threshold, cancellation, and source exclusion", TestDragGesture);
@@ -31,8 +34,16 @@ namespace VSCTabs
             Run("tray launch detection and current-user startup registration", TestStartupRegistration);
             Run("current-user tray and startup settings survive a fresh process",
                 TestNativeTrayPersistence);
-            Run("single-instance mutexes reject duplicates but release stale legacy ownership",
+            Run("single-instance arguments classify normal and startup-tray launches",
+                TestSingleInstanceCommandClassification);
+            Run("single-instance commands dispatch to the same-process tab strip",
+                TestSingleInstanceCommandDispatch);
+            Run("Program.Run distinguishes primary, normal duplicate, and --tray launches",
+                TestSingleInstanceApplicationSemantics);
+            Run("duplicate launch restores the primary while --tray leaves it unchanged",
                 TestSingleInstanceLifecycle);
+            Run("single-instance failures stay duplicate, clean, and recoverable",
+                TestSingleInstanceFailureBehavior);
             Run("tray icon is opt-in and the Settings switch persists", TestTrayIconPreference);
             Run("tray commands retain state and distinguish release-all from exit",
                 TestTrayOperation);
@@ -450,7 +461,6 @@ namespace VSCTabs
                     "--TRAY"
                 }),
                 "The tray startup switch was not recognized independently of case or position.");
-
             string executable = @"C:\Program Files\VSCTabs\VSCTabs.exe";
             string expected = "\"C:\\Program Files\\VSCTabs\\VSCTabs.exe\" " +
                 StartupArguments.TraySwitch;
@@ -585,50 +595,345 @@ namespace VSCTabs
             }
         }
 
+        private static void TestSingleInstanceCommandDispatch()
+        {
+            var launcher = new VsCodeLauncher(new TestExecutableStore(new string[0]),
+                delegate(string path) { return false; },
+                delegate(string path) { return false; },
+                delegate(ProcessStartInfo start) { return true; },
+                @"C:\Local AppData", @"C:\Program Files", @"C:\Program Files (x86)");
+            var strip = new TabStrip(delegate { return new List<IntPtr>(); }, launcher,
+                null, new StartupRegistration(new TestStartupRegistrationStore(),
+                    @"C:\VSCTabs\VSCTabs.exe"),
+                new TestTraySettingsStore { Enabled = true }, null, true);
+            try
+            {
+                strip.CreateControl();
+                Assert(!strip.Visible && strip.StartsInTray,
+                    "The command-dispatch fixture did not start hidden in tray mode.");
+                strip.ReceiveSingleInstanceCommand(SingleInstanceCommand.None);
+                Pump();
+                Assert(!strip.Visible,
+                    "A tray-mode command changed the hidden same-process strip.");
+                strip.ReceiveSingleInstanceCommand(SingleInstanceCommand.Show);
+                Pump();
+                Assert(strip.Visible,
+                    "An ordinary same-process command did not restore the hidden strip.");
+                strip.ReceiveSingleInstanceCommand(SingleInstanceCommand.None);
+                Pump();
+                Assert(strip.Visible,
+                    "A later no-op command changed the already visible strip.");
+            }
+            finally
+            {
+                if (!strip.IsDisposed) strip.Dispose();
+                Pump();
+            }
+        }
+
+        private static void TestSingleInstanceCommandClassification()
+        {
+            Assert(StartupArguments.GetSingleInstanceCommand(null) ==
+                    SingleInstanceCommand.Show &&
+                StartupArguments.GetSingleInstanceCommand(new[] { "--other" }) ==
+                    SingleInstanceCommand.Show &&
+                StartupArguments.GetSingleInstanceCommand(new[]
+                {
+                    "--other",
+                    "--TRAY"
+                }) == SingleInstanceCommand.None,
+                "The single-instance command did not distinguish ordinary and tray launches.");
+        }
+
+        private static void TestSingleInstanceApplicationSemantics()
+        {
+            string suffix = Guid.NewGuid().ToString("N");
+            string legacyName = @"Local\VSCTabs-Application-Legacy-" + suffix;
+            string currentName = @"Local\VSCTabs-Application-Current-" + suffix;
+            string commandName = @"Local\VSCTabs-Application-Command-" + suffix;
+            int primaryRuns = 0;
+            Assert(Program.Run(new[] { StartupArguments.TraySwitch },
+                new SingleInstanceSession(legacyName, currentName, commandName),
+                delegate(string[] args, SingleInstanceSession instance)
+                {
+                    primaryRuns++;
+                    Assert(args.Length == 1 && instance.IsPrimary,
+                        "Program.Run did not preserve the primary startup arguments and session.");
+                }) && primaryRuns == 1,
+                "A first --tray launch was not allowed to become the primary application.");
+
+            int duplicateRuns = 0;
+            int received = 0;
+            using (var commandReceived = new ManualResetEvent(false))
+            using (var owner = new SingleInstanceSession(
+                legacyName, currentName, commandName))
+            using (owner.Listen(delegate(SingleInstanceCommand command)
+            {
+                if (command == SingleInstanceCommand.Show)
+                    Interlocked.Increment(ref received);
+                commandReceived.Set();
+            }))
+            {
+                Assert(owner.IsPrimary, "The application-semantic owner did not become primary.");
+                Assert(!Program.Run(new string[0],
+                    new SingleInstanceSession(legacyName, currentName, commandName),
+                    delegate { duplicateRuns++; }) &&
+                    commandReceived.WaitOne(2000) &&
+                    Interlocked.CompareExchange(ref received, 0, 0) == 1,
+                    "A normal second launch did not request the existing primary and exit.");
+
+                commandReceived.Reset();
+                Assert(!Program.Run(new[] { StartupArguments.TraySwitch },
+                    new SingleInstanceSession(legacyName, currentName, commandName),
+                    delegate { duplicateRuns++; }) &&
+                    !commandReceived.WaitOne(250) &&
+                    Interlocked.CompareExchange(ref received, 0, 0) == 1,
+                    "A --tray second launch changed or notified the existing primary.");
+            }
+            Assert(duplicateRuns == 0,
+                "A duplicate launch entered the primary application's startup path.");
+        }
+
         private static void TestSingleInstanceLifecycle()
         {
+            int notifications = 0;
+            Assert(SingleInstanceCommandPath.ContinueAsPrimary(true,
+                SingleInstanceCommand.Show, delegate { notifications++; }) &&
+                notifications == 0,
+                "The primary launch notified itself instead of continuing normally.");
+            Assert(!SingleInstanceCommandPath.ContinueAsPrimary(false,
+                SingleInstanceCommand.None, delegate { notifications++; }) &&
+                notifications == 0,
+                "A duplicate --tray launch took a command action.");
+            Assert(!SingleInstanceCommandPath.ContinueAsPrimary(false,
+                SingleInstanceCommand.Show, delegate { notifications++; }) &&
+                notifications == 1,
+                "A duplicate ordinary launch did not notify the existing instance.");
+
             string suffix = Guid.NewGuid().ToString("N");
             string legacyName = @"Local\VSCTabs-Legacy-Test-" + suffix;
             string currentName = @"Local\VSCTabs-Current-Test-" + suffix;
-            bool legacyOwned;
-            bool currentOwned;
-            using (var ownerLegacy = new Mutex(true, legacyName, out legacyOwned))
-            using (var ownerCurrent = new Mutex(true, currentName, out currentOwned))
+            string commandName = @"Local\VSCTabs-Command-Test-" + suffix;
+            int received = 0;
+            int unexpected = 0;
+            var launcher = new VsCodeLauncher(new TestExecutableStore(new string[0]),
+                delegate(string path) { return false; },
+                delegate(string path) { return false; },
+                delegate(ProcessStartInfo start) { return true; },
+                @"C:\Local AppData", @"C:\Program Files", @"C:\Program Files (x86)");
+            var strip = new TabStrip(delegate { return new List<IntPtr>(); }, launcher,
+                null, new StartupRegistration(new TestStartupRegistrationStore(),
+                    @"C:\VSCTabs\VSCTabs.exe"),
+                new TestTraySettingsStore { Enabled = true }, null, true);
+            try
             {
-                Assert(legacyOwned && currentOwned,
-                    "The initial native instance did not acquire both mutex namespaces.");
-                bool secondLegacy;
-                bool secondCurrent;
-                using (var duplicateLegacy = new Mutex(true, legacyName, out secondLegacy))
-                using (var duplicateCurrent = new Mutex(true, currentName, out secondCurrent))
+                strip.CreateControl();
+                using (var owner = new SingleInstanceSession(
+                    legacyName, currentName, commandName))
                 {
-                    Assert(!secondLegacy && !secondCurrent,
-                        "A second sign-in launch did not observe the existing instance.");
+                    Assert(owner.IsPrimary,
+                        "The initial isolated instance did not acquire both mutex namespaces.");
+                    using (owner.Listen(delegate(SingleInstanceCommand command)
+                    {
+                        if (command != SingleInstanceCommand.Show)
+                            Interlocked.Increment(ref unexpected);
+                        Interlocked.Increment(ref received);
+                        strip.ReceiveSingleInstanceCommand(command);
+                    }))
+                    {
+                        string output;
+                        int exitCode = RunSingleInstanceProbeProcess(
+                            legacyName, currentName, commandName, true, out output);
+                        Assert(exitCode == 0,
+                            "The isolated --tray duplicate did not exit through the duplicate path. " +
+                            "Exit " + exitCode + ". " + output.Trim());
+                        Thread.Sleep(200);
+                        Pump();
+                        Assert(Interlocked.CompareExchange(ref received, 0, 0) == 0 &&
+                            !strip.Visible,
+                            "A duplicate --tray process changed the existing instance.");
+
+                        exitCode = RunSingleInstanceProbeProcess(
+                            legacyName, currentName, commandName, false, out output);
+                        Assert(exitCode == 0,
+                            "The isolated ordinary duplicate did not exit through the duplicate path. " +
+                            "Exit " + exitCode + ". " + output.Trim());
+                        for (int attempt = 0; attempt < 100 &&
+                            Interlocked.CompareExchange(ref received, 0, 0) == 0; attempt++)
+                            Thread.Sleep(20);
+                        Pump();
+                        Assert(Interlocked.CompareExchange(ref received, 0, 0) == 1 &&
+                            strip.Visible,
+                            "An ordinary duplicate did not ask the existing instance to show once.");
+
+                        exitCode = RunSingleInstanceProbeProcess(
+                            legacyName, currentName, commandName, true, out output);
+                        Assert(exitCode == 0,
+                            "A later --tray duplicate did not exit through the duplicate path. " +
+                            "Exit " + exitCode + ". " + output.Trim());
+                        Thread.Sleep(100);
+                        Pump();
+                        Assert(Interlocked.CompareExchange(ref received, 0, 0) == 1 &&
+                            strip.Visible,
+                            "A later startup --tray duplicate changed the existing instance.");
+                        Assert(Interlocked.CompareExchange(ref unexpected, 0, 0) == 0,
+                            "The native command channel delivered an unexpected command.");
+                    }
                 }
             }
-
-            using (var legacyOwner = new Mutex(true, legacyName, out legacyOwned))
+            finally
             {
-                bool contenderLegacy;
-                bool contenderCurrent;
-                using (var contenderLegacyMutex = new Mutex(true, legacyName,
-                    out contenderLegacy))
-                using (var contenderCurrentMutex = new Mutex(true, currentName,
-                    out contenderCurrent))
-                {
-                    Assert(!contenderLegacy && contenderCurrent,
-                        "A live legacy owner did not block launch without blocking the " +
-                        "remaining mutex after rejection.");
-                }
-                Assert(legacyOwned, "The legacy-only native instance lost ownership.");
+                if (!strip.IsDisposed) strip.Dispose();
+                Pump();
             }
 
-            using (var restartedLegacy = new Mutex(true, legacyName, out legacyOwned))
-            using (var restartedCurrent = new Mutex(true, currentName, out currentOwned))
+            using (var restarted = new SingleInstanceSession(
+                legacyName, currentName, commandName))
             {
-                Assert(legacyOwned && currentOwned,
+                Assert(restarted.IsPrimary,
                     "An abandoned mutex namespace did not become available after its owner exited.");
             }
+
+            bool legacyOwned;
+            using (var legacyOwner = new Mutex(true, legacyName, out legacyOwned))
+            {
+                Assert(legacyOwned, "The legacy-only test owner could not acquire its namespace.");
+                using (var contender = new SingleInstanceSession(
+                    legacyName, currentName, commandName))
+                {
+                    Assert(!contender.IsPrimary,
+                        "A live legacy owner did not block the new instance.");
+                }
+                bool availableCurrent;
+                using (var currentProbe = new Mutex(true, currentName, out availableCurrent))
+                {
+                    Assert(availableCurrent,
+                        "Rejecting a legacy-owned duplicate retained the current mutex.");
+                }
+            }
+
+            bool currentOwned;
+            using (var currentOwner = new Mutex(true, currentName, out currentOwned))
+            {
+                Assert(currentOwned, "The current-only test owner could not acquire its namespace.");
+                using (var contender = new SingleInstanceSession(
+                    legacyName, currentName, commandName))
+                {
+                    Assert(!contender.IsPrimary,
+                        "A live current owner did not block the new instance.");
+                }
+                bool availableLegacy;
+                using (var legacyProbe = new Mutex(true, legacyName, out availableLegacy))
+                {
+                    Assert(availableLegacy,
+                        "Rejecting a current-owned duplicate retained the legacy mutex.");
+                }
+            }
+        }
+
+        private static void TestSingleInstanceFailureBehavior()
+        {
+            string suffix = Guid.NewGuid().ToString("N");
+            string legacyName = @"Local\VSCTabs-Failure-Legacy-" + suffix;
+            string currentName = @"Local\VSCTabs-Failure-Current-" + suffix;
+            string commandName = @"Local\VSCTabs-Failure-Command-" + suffix;
+            bool legacyOwned;
+            bool currentOwned;
+            using (var legacyOwner = new Mutex(true, legacyName, out legacyOwned))
+            using (var currentOwner = new Mutex(true, currentName, out currentOwned))
+            {
+                Assert(legacyOwned && currentOwned,
+                    "The command-failure fixture could not own both mutex namespaces.");
+                int primaryRuns = 0;
+                Assert(!Program.Run(new string[0],
+                    new SingleInstanceSession(legacyName, currentName, commandName),
+                    delegate { primaryRuns++; }) && primaryRuns == 0,
+                    "A duplicate with an unavailable command endpoint did not exit cleanly.");
+                Assert(!Program.Run(new[] { StartupArguments.TraySwitch },
+                    new SingleInstanceSession(legacyName, currentName, commandName),
+                    delegate { primaryRuns++; }) && primaryRuns == 0,
+                    "A --tray duplicate with an unavailable command endpoint entered primary.");
+            }
+            using (var recovered = new SingleInstanceSession(
+                legacyName, currentName, commandName))
+            {
+                Assert(recovered.IsPrimary,
+                    "A failed duplicate notification prevented later primary ownership.");
+            }
+
+            bool invalidCommandRejected = false;
+            try
+            {
+                SingleInstanceCommandPath.Dispatch((SingleInstanceCommand)42,
+                    delegate { });
+            }
+            catch (ArgumentOutOfRangeException)
+            {
+                invalidCommandRejected = true;
+            }
+            Assert(invalidCommandRejected,
+                "An invalid single-instance command was silently accepted.");
+        }
+
+        private static int RunSingleInstanceProbeProcess(string legacyName,
+            string currentName, string commandName, bool trayMode, out string output)
+        {
+            var arguments = new List<string>
+            {
+                "--single-instance-probe",
+                legacyName,
+                currentName,
+                commandName
+            };
+            if (trayMode) arguments.Add(StartupArguments.TraySwitch);
+            var start = new ProcessStartInfo
+            {
+                FileName = Assembly.GetExecutingAssembly().Location,
+                Arguments = String.Join(" ", arguments.Select(
+                    argument => VsCodeLauncher.QuoteArgument(argument)).ToArray()),
+                CreateNoWindow = true,
+                ErrorDialog = false,
+                RedirectStandardError = true,
+                RedirectStandardOutput = true,
+                UseShellExecute = false
+            };
+            using (Process process = Process.Start(start))
+            {
+                Assert(process != null, "The isolated single-instance probe could not be started.");
+                if (!process.WaitForExit(10000))
+                {
+                    process.Kill();
+                    process.WaitForExit();
+                    output = process.StandardOutput.ReadToEnd() +
+                        process.StandardError.ReadToEnd();
+                    return -1;
+                }
+                output = process.StandardOutput.ReadToEnd() +
+                    process.StandardError.ReadToEnd();
+                return process.ExitCode;
+            }
+        }
+
+        private static int RunSingleInstanceProbe(string[] args)
+        {
+            if (args.Length < 4 || args.Length > 5)
+            {
+                Console.Error.WriteLine("The single-instance probe received invalid arguments.");
+                return 2;
+            }
+            string[] commandArguments = args.Skip(4).ToArray();
+            bool primary = Program.Run(commandArguments,
+                new SingleInstanceSession(args[1], args[2], args[3]),
+                delegate
+                {
+                });
+            if (primary)
+            {
+                Console.Error.WriteLine("The single-instance probe unexpectedly became primary.");
+                return 3;
+            }
+            Console.WriteLine("Single-instance probe passed.");
+            return 0;
         }
 
         private static int RunRegistryProbeProcess(string startupKeyPath,

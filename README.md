@@ -120,6 +120,11 @@ With tray access enabled, **Release all windows** restores every managed window
 and hides the strip while VSCTabs stays in the tray. To quit, right-click the tray
 icon and choose **Exit and release all windows**.
 
+A normal second VSCTabs launch asks the existing instance to show its tab strip
+instead of opening another process. The internal `--tray` startup invocation is
+silent: if VSCTabs is already running, it leaves the current visibility and group
+state unchanged.
+
 ## Privacy, privileges, and trust boundary
 
 - The utility runs as the current Windows user and requests no elevation.

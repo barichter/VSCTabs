@@ -33,7 +33,7 @@ if not "%testResult%"=="0" (
   popd
   exit /b %testResult%
 )
-"%compiler%" /nologo /optimize+ /warn:4 /target:exe /platform:anycpu /win32manifest:src\app.manifest /reference:System.Windows.Forms.dll /reference:System.Drawing.dll /out:"%featureTemporary%" tests\InteractionTests.cs src\DragGesture.cs src\Native.cs src\ProjectGroup.cs src\VsCodeLauncher.cs src\StartupRegistration.cs src\TraySettings.cs src\HelpDialog.cs src\TabStrip.cs
+"%compiler%" /nologo /optimize+ /warn:4 /target:exe /platform:anycpu /main:VSCTabs.InteractionTests /win32manifest:src\app.manifest /reference:System.Windows.Forms.dll /reference:System.Drawing.dll /out:"%featureTemporary%" tests\InteractionTests.cs src\DragGesture.cs src\Native.cs src\ProjectGroup.cs src\VsCodeLauncher.cs src\SingleInstance.cs src\StartupRegistration.cs src\TraySettings.cs src\HelpDialog.cs src\TabStrip.cs src\Program.cs
 if errorlevel 1 (
   del /q "%featureTemporary%" >nul 2>&1
   echo Feature test compilation failed.

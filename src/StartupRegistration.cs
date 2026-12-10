@@ -18,6 +18,13 @@ namespace VSCTabs
                     return true;
             return false;
         }
+
+        internal static SingleInstanceCommand GetSingleInstanceCommand(string[] args)
+        {
+            return RequestsTrayMode(args)
+                ? SingleInstanceCommand.None
+                : SingleInstanceCommand.Show;
+        }
     }
 
     internal interface IStartupRegistrationStore
