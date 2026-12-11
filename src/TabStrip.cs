@@ -333,6 +333,10 @@ namespace VSCTabs
             trayMenu.Items.Add(new ToolStripSeparator());
             trayMenu.Items.Add(trayHelp);
             trayMenu.Items.Add(new ToolStripSeparator());
+            var trayVersion =
+                new ToolStripMenuItem("VSCTabs " + Application.ProductVersion) { Enabled = false };
+            trayVersion.AccessibleName = trayVersion.Text;
+            trayMenu.Items.Add(trayVersion);
             trayMenu.Items.Add(trayExit);
             trayMenu.Opening += delegate { UpdateTrayMenuState(); };
             UpdateTrayVisibilityCommands();

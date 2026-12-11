@@ -45,6 +45,7 @@ namespace VSCTabs
             Run("single-instance failures stay duplicate, clean, and recoverable",
                 TestSingleInstanceFailureBehavior);
             Run("tray icon is opt-in and the Settings switch persists", TestTrayIconPreference);
+            Run("tray menu shows the current version before Exit", TestTrayMenuVersion);
             Run("tray commands retain state and distinguish release-all from exit",
                 TestTrayOperation);
             Run("window transitions retry, foreground settles, and failed focus rolls back", TestAtomicTabSwitch);
@@ -1096,6 +1097,51 @@ namespace VSCTabs
                     startupStore.WriteAttempts == 0 && startupStore.DeleteAttempts == 0,
                     "Changing the tray preference changed Windows startup or hid the strip " +
                     "without a route back.");
+            }
+            finally
+            {
+                if (!strip.IsDisposed) strip.Dispose();
+                Pump();
+            }
+        }
+
+        private static void TestTrayMenuVersion()
+        {
+            var launcher = new VsCodeLauncher(new TestExecutableStore(new string[0]),
+                delegate(string path) { return false; },
+                delegate(string path) { return false; },
+                delegate(ProcessStartInfo start) { return true; },
+                @"C:\Local AppData", @"C:\Program Files", @"C:\Program Files (x86)");
+            var strip = new TabStrip(delegate { return new List<IntPtr>(); }, launcher, null,
+                new StartupRegistration(new TestStartupRegistrationStore(),
+                    @"C:\VSCTabs\VSCTabs.exe"),
+                new TestTraySettingsStore { Enabled = true }, null, true);
+            try
+            {
+                strip.CreateControl();
+                var tray = (NotifyIcon)GetField(strip, "tray");
+                var trayMenu = (ContextMenuStrip)GetField(strip, "trayMenu");
+                var groupMenu = (ContextMenuStrip)GetField(strip, "menu");
+                string versionText = "VSCTabs " + Application.ProductVersion;
+                ToolStripMenuItem version = trayMenu.Items.OfType<ToolStripMenuItem>()
+                    .Single(item => item.Text == versionText);
+                ToolStripMenuItem help = trayMenu.Items.OfType<ToolStripMenuItem>()
+                    .Single(item => item.Text == "Help");
+                ToolStripMenuItem exit = trayMenu.Items.OfType<ToolStripMenuItem>()
+                    .Single(item => item.Text == "Exit and release all windows");
+                int versionIndex = trayMenu.Items.IndexOf(version);
+
+                Assert(!object.ReferenceEquals(trayMenu, groupMenu) &&
+                    object.ReferenceEquals(tray.ContextMenuStrip, trayMenu) && !version.Enabled,
+                    "The dedicated tray menu did not contain the disabled current version row.");
+                Assert(versionIndex == trayMenu.Items.Count - 2 &&
+                    trayMenu.Items[versionIndex - 2] == help &&
+                    trayMenu.Items[versionIndex - 1] is ToolStripSeparator &&
+                    trayMenu.Items[versionIndex + 1] == exit,
+                    "The tray version row was not placed between Help and Exit.");
+                Assert(tray.Text.IndexOf(Application.ProductVersion,
+                    StringComparison.Ordinal) >= 0,
+                    "The notification icon hover text no longer includes the app version.");
             }
             finally
             {

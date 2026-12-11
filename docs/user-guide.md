@@ -98,8 +98,9 @@ choose **Settings**, and turn on **Show tray icon** to opt in.
 
 Right-click the VSCTabs notification-area icon for a dedicated tray menu
 with **Show tab strip**, **Hide tab strip**, **Start with Windows (in tray)**,
-**Help**, and **Exit and release all windows**. Double-clicking the icon also
-restores the strip.
+**Help**, and **Exit and release all windows**. The right-click tray menu
+identifies the current VSCTabs version. Double-clicking the icon also restores
+the strip.
 
 Hiding is useful when you want the strip out of the way and prefer a cleaner,
 uninterrupted VS Code view. It is not the same as exiting: managed group state is
