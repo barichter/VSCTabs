@@ -1091,8 +1091,24 @@ namespace VSCTabs
             }
             finally
             {
-                Thread.Sleep(100);
-                Directory.Delete(directory, true);
+                for (int attempt = 0; ; attempt++)
+                {
+                    try
+                    {
+                        Directory.Delete(directory, true);
+                        break;
+                    }
+                    catch (UnauthorizedAccessException)
+                    {
+                        if (attempt == 29) throw;
+                        Thread.Sleep(100);
+                    }
+                    catch (IOException)
+                    {
+                        if (attempt == 29) throw;
+                        Thread.Sleep(100);
+                    }
+                }
             }
         }
 
