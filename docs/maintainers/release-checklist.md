@@ -10,8 +10,8 @@ setting change, or publication.
       record without rewriting `v0.2.10`.
 - [x] Pass `build.cmd`, `test.cmd`, `release.cmd local`, and
       `verify-release.cmd unsigned local`; record that these are local evidence.
-- [x] Commit the feature and publication documentation and open draft pull
-      request #13 to `main`; owner review and merge are still pending.
+- [x] Commit the feature and publication documentation and merge pull
+      request #13 to `main`; post-merge Windows CI passed.
 - [ ] Obtain independent review of the saved real privacy-safe product image.
 - [ ] Record the owner decision for unsigned versus signed publication.
 - [ ] Approve any visibility change; then enable and verify GitHub private
@@ -36,9 +36,9 @@ activation and verification still require the approved public visibility step.
 - [ ] Approve a privacy-reviewed real product capture.
 - [ ] Complete the live Windows 11 Stable/Insiders matrix or record explicit
       residual-risk acceptance.
-- [ ] Merge the reviewed publication-facing changes to `main` before changing
-      visibility. The current default branch does not contain the newer security
-      policy, support, issue templates, or visual-asset documentation.
+- [x] Merge the publication-facing changes to `main` before changing
+      visibility. PR #13 (`e8c4b59`) added the newer security policy, support,
+      issue templates, and visual-asset documentation.
 - [ ] After approved publication, re-download every asset, verify its
       checksum/signature state, inspect the ZIP, and launch it.
 

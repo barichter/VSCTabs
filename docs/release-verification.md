@@ -44,9 +44,9 @@ The executable SHA-256 is
 `A7D28E11787F3E86FF2762758FB023919A71A85F9A99A7107FA856FC1BC55F26`; the local
 ZIP SHA-256 is `7DA9BB707DE9A1AC0DC2AA591B1232EAFD6F59C8569EC1482ECC942AB9B4A341`.
 This is local evidence only: it does not approve a release, replace the
-historical `v0.2.10` tag, or satisfy strict provenance. The default `main`
-branch also lacks the newer publication-facing policy and asset documentation;
-those files must be merged before changing repository visibility.
+historical `v0.2.10` tag, or satisfy strict provenance. PR #13 (`e8c4b59`)
+merged the publication-facing policy and asset documentation into `main`;
+post-merge Windows CI passed. Strict provenance remains a separate gate.
 
 ## Strict release-candidate contract
 

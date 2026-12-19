@@ -18,7 +18,7 @@ No GitHub Release is currently published. The `v0.2.10` tag exists, but its
 download assets are not available. Build from reviewed source for now; do not
 substitute similarly named third-party files. The current source may contain
 unreleased behavior, including tray and optional Windows startup controls.
-The next candidate is `0.2.11`; it is not yet tagged or published.
+The next candidate is `0.2.11`; it has not been published.
 
 ## Download availability
 
