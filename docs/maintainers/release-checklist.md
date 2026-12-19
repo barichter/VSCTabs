@@ -10,8 +10,8 @@ setting change, or publication.
       record without rewriting `v0.2.10`.
 - [x] Pass `build.cmd`, `test.cmd`, `release.cmd local`, and
       `verify-release.cmd unsigned local`; record that these are local evidence.
-- [ ] Commit the reviewed feature and publication documentation, then open a
-      draft pull request to `main`.
+- [x] Commit the feature and publication documentation and open draft pull
+      request #13 to `main`; owner review and merge are still pending.
 - [ ] Capture a real privacy-safe product image and obtain independent review.
 - [ ] Record the owner decision for unsigned versus signed publication.
 - [ ] Approve any visibility change; then enable and verify GitHub private
