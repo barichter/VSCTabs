@@ -1,8 +1,7 @@
 # VSCTabs
 
-> **Visual asset gate:** a real capture is included below. Independent file
-> review approved its privacy and product fidelity; live UI comparison is
-> tracked separately.
+> **Visual asset gate:** the real capture below passed independent privacy,
+> product, and live VS Code Stable comparison.
 
 ![Real VSCTabs 0.2.11 capture with synthetic Demo Web, Demo API, and Demo Docs tabs](https://raw.githubusercontent.com/barichter/VSCTabs/main/docs/assets/code-window-tabs-live.png)
 
@@ -86,9 +85,9 @@ See the [user guide](docs/user-guide.md) for controls and recovery steps.
 - Scenario: Demo Web selected in a real VS Code Stable window, with synthetic
   Demo API and Demo Docs tabs. The crop excludes taskbar, desktop, account UI,
   private paths, and real project labels.
-- Independent file review: **APPROVE** for privacy, crop, metadata, readable
-  synthetic labels, and factual alt text. Independent live UI comparison is
-  tracked separately.
+- Independent review: **APPROVE** for the saved file and live VS Code Stable
+  comparison. Demo Web selection, synthetic text, dark editor, and Demo API/Docs
+  tab order matched; no Insiders behavior is claimed.
 
 ## Build from source
 

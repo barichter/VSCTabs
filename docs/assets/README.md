@@ -13,7 +13,7 @@ data.
 | `social-preview.svg` | Original 1280 by 640 SVG concept | Optional illustration only; not a screenshot or a replacement for the live capture. Export to an approved raster only after separate review. |
 | `product-overview.svg` | Original synthetic UI concept | Illustration only; it must never be described as a software screenshot. |
 | `capture-runbook.md` | Capture contract and privacy checklist | Active maintainer runbook. |
-| `code-window-tabs-live.png` | Real capture | **Captured; independent file review approved.** It shows synthetic Demo Web, Demo API, and Demo Docs tabs in a real VS Code Stable window. |
+| `code-window-tabs-live.png` | Real capture | **Captured and independently approved.** It shows synthetic Demo Web, Demo API, and Demo Docs tabs in a real VS Code Stable window. |
 
 The SVG files include titles and descriptions. README alt text identifies the
 illustration honestly. Review renderings for contrast, clipping, and privacy
@@ -55,7 +55,9 @@ evidence.
 - Privacy inspection: no username, email, private project name, path, token,
   notification, or sensitive editor content is visible. PNG metadata contains
   only standard color and resolution tags.
-- Independent reviewer approval: **APPROVE** for the saved image, privacy,
-  crop, metadata, readable synthetic labels, and factual alt text. The reviewer
-  verified the dimensions, file size, and SHA-256 above. Independent live UI
-  comparison is tracked separately.
+- Independent reviewer approval: **APPROVE** for the saved image and live UI
+  comparison. The reviewer verified dimensions, file size, SHA-256, privacy,
+  crop, metadata, readable synthetic labels, and factual alt text. In live
+  VS Code Stable `1.151.1`, Demo Web was selected and its editor text and
+  Demo API/Docs tab order matched the saved capture. No Insiders behavior is
+  claimed.
