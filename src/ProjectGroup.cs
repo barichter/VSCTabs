@@ -4,7 +4,7 @@ using System.Drawing;
 using System.Linq;
 using System.Windows.Forms;
 
-namespace CodeWindowTabs
+namespace VSCTabs
 {
     internal sealed class Project
     {
@@ -43,6 +43,18 @@ namespace CodeWindowTabs
     internal sealed class ProjectGroup
     {
         private const int ForegroundSettleMilliseconds = 500;
+        internal struct DragState
+        {
+            internal readonly Rectangle Body, NormalBody;
+            internal readonly bool Maximized;
+
+            internal DragState(Rectangle body, Rectangle normalBody, bool maximized)
+            {
+                Body = body;
+                NormalBody = normalBody;
+                Maximized = maximized;
+            }
+        }
         internal readonly List<Project> Projects = new List<Project>();
         private readonly Dictionary<IntPtr, int> excluded = new Dictionary<IntPtr, int>();
         private readonly Dictionary<string, string> warningStates = new Dictionary<string, string>();
@@ -50,6 +62,7 @@ namespace CodeWindowTabs
         private readonly Func<Project, bool> returnWindow;
         private readonly Func<Project, bool> focusWindow;
         private readonly Func<int> monotonicTickCount;
+        private readonly Func<Rectangle, Rectangle> workingAreaForBody;
         private readonly int foregroundSettleMilliseconds;
         private bool foregroundFollowSuppressed;
         private int foregroundFollowSuppressedAt;
@@ -65,6 +78,14 @@ namespace CodeWindowTabs
         internal ProjectGroup(Func<IntPtr, Rectangle, bool> place)
             : this(place, ReturnWindow) { }
 
+        internal ProjectGroup(Func<IntPtr, Rectangle, bool> place,
+            Func<Rectangle, Rectangle> workingArea)
+            : this(place, ReturnWindow, delegate(Project project)
+            {
+                return Native.TryFocus(project.Window);
+            }, delegate { return Environment.TickCount; },
+                ForegroundSettleMilliseconds, workingArea) { }
+
         internal ProjectGroup(Func<IntPtr, Rectangle, bool> place, Func<Project, bool> restore)
             : this(place, restore, delegate(Project project)
             {
@@ -78,6 +99,11 @@ namespace CodeWindowTabs
 
         internal ProjectGroup(Func<IntPtr, Rectangle, bool> place, Func<Project, bool> restore,
             Func<Project, bool> focus, Func<int> monotonicTickCount, int foregroundSettleMilliseconds)
+            : this(place, restore, focus, monotonicTickCount, foregroundSettleMilliseconds, null) { }
+
+        private ProjectGroup(Func<IntPtr, Rectangle, bool> place, Func<Project, bool> restore,
+            Func<Project, bool> focus, Func<int> monotonicTickCount,
+            int foregroundSettleMilliseconds, Func<Rectangle, Rectangle> workingArea)
         {
             if (place == null) throw new ArgumentNullException("place");
             if (restore == null) throw new ArgumentNullException("restore");
@@ -90,6 +116,7 @@ namespace CodeWindowTabs
             focusWindow = focus;
             this.monotonicTickCount = monotonicTickCount;
             this.foregroundSettleMilliseconds = foregroundSettleMilliseconds;
+            workingAreaForBody = workingArea;
         }
 
         internal int StripHeight
@@ -97,8 +124,13 @@ namespace CodeWindowTabs
             get
             {
                 uint dpi = Active == null ? 96u : Native.GetDpiForWindow(Active.Window);
-                return Math.Max(32, (int)Math.Round(36 * Math.Max(96u, dpi) / 96.0));
+                return StripHeightForDpi(dpi);
             }
+        }
+
+        internal static int StripHeightForDpi(uint dpi)
+        {
+            return Math.Max(32, (int)Math.Round(36 * Math.Max(96u, dpi) / 96.0));
         }
 
         internal void Scan(IEnumerable<IntPtr> handles)
@@ -217,9 +249,12 @@ namespace CodeWindowTabs
 
             bool useInitial = initial || Body.IsEmpty;
             bool candidateMax = useInitial ? wasMax : Maximized;
-            Rectangle candidateNormal = useInitial ? Fit(Native.Bounds(next.Window), false) : normalBody;
+            uint nextDpi = Native.GetDpiForWindow(next.Window);
+            Rectangle candidateNormal = Fit(
+                useInitial ? Native.Bounds(next.Window) : normalBody, false, nextDpi);
             Rectangle candidateBody = useInitial || !candidateMax ? (useInitial ? candidateNormal : Body) :
-                Fit(Body, true);
+                Fit(Body, true, nextDpi);
+            candidateBody = Fit(candidateBody, candidateMax, nextDpi);
             if (candidateNormal.IsEmpty && !candidateMax) candidateNormal = candidateBody;
             if (!placeWindow(next.Window, candidateBody))
             {
@@ -262,13 +297,49 @@ namespace CodeWindowTabs
         // All group geometry is expressed as the visible VS Code body in physical screen pixels.
         private Rectangle Fit(Rectangle body, bool maximize)
         {
-            Rectangle work = Screen.FromRectangle(body).WorkingArea;
-            int strip = StripHeight;
-            if (maximize) return Rectangle.FromLTRB(work.Left, work.Top + strip, work.Right, work.Bottom);
-            int width = Math.Min(Math.Max(300, body.Width), work.Width);
-            int height = Math.Min(Math.Max(180, body.Height), Math.Max(180, work.Height - strip));
+            return Fit(body, maximize, Active == null ? 96u :
+                Native.GetDpiForWindow(Active.Window));
+        }
+
+        private Rectangle Fit(Rectangle body, bool maximize, uint dpi)
+        {
+            return Fit(body, maximize, dpi, StripHeightForDpi(dpi));
+        }
+
+        private Rectangle Fit(Rectangle body, bool maximize, uint dpi, int stripHeight)
+        {
+            Rectangle work = maximize
+                ? (workingAreaForBody == null ? Screen.FromRectangle(body).WorkingArea : workingAreaForBody(body))
+                : DesktopWorkingArea();
+            return FitToWorkingArea(body, work, maximize, stripHeight);
+        }
+
+        private static Rectangle DesktopWorkingArea()
+        {
+            return DesktopWorkingArea(Screen.AllScreens.Select(screen => screen.WorkingArea));
+        }
+
+        internal static Rectangle DesktopWorkingArea(IEnumerable<Rectangle> workingAreas)
+        {
+            Rectangle work = Rectangle.Empty;
+            foreach (Rectangle area in workingAreas)
+                work = work.IsEmpty ? area : Rectangle.Union(work, area);
+            return work;
+        }
+
+        internal static Rectangle FitToWorkingArea(Rectangle body, Rectangle work,
+            bool maximize, int stripHeight)
+        {
+            if (stripHeight < 0) throw new ArgumentOutOfRangeException("stripHeight");
+            if (maximize) return Rectangle.FromLTRB(work.Left, work.Top + stripHeight,
+                work.Right, work.Bottom);
+            int width = Math.Min(Math.Max(Math.Min(300, work.Width), body.Width), work.Width);
+            int availableHeight = Math.Max(0, work.Height - stripHeight);
+            int height = Math.Min(Math.Max(Math.Min(180, availableHeight), body.Height),
+                availableHeight);
             return new Rectangle(Math.Max(work.Left, Math.Min(body.X, work.Right - width)),
-                Math.Max(work.Top + strip, Math.Min(body.Y, work.Bottom - height)), width, height);
+                Math.Max(work.Top + stripHeight,
+                    Math.Min(body.Y, work.Bottom - height)), width, height);
         }
 
         internal void Observe()
@@ -320,12 +391,12 @@ namespace CodeWindowTabs
                 Body = actual;
                 normalBody = actual;
             }
-            // Native title-bar drags and Snap can put the top edge against the work area.
-            // Reserve the tab row once the user's drag finishes.
+            // Native drags and Snap can cross into a differently sized monitor.
+            // Fit only after mouse capture ends so the user's gesture remains direct.
             if (Native.GetAsyncKeyState(1) >= 0)
             {
-                var work = Screen.FromRectangle(Body).WorkingArea;
-                if (Body.Top - StripHeight < work.Top)
+                var candidate = Fit(Body, false);
+                if (candidate != Body)
                 {
                     Native.Placement previous;
                     if (!Native.TryCapture(Active.Window, out previous))
@@ -335,8 +406,6 @@ namespace CodeWindowTabs
                             "\" while reserving the tab row. Move it slightly and try again.");
                         return;
                     }
-                    int bottom = Math.Max(work.Top + StripHeight + 180, Body.Bottom);
-                    var candidate = Rectangle.FromLTRB(Body.Left, work.Top + StripHeight, Body.Right, bottom);
                     if (placeWindow(Active.Window, candidate))
                     {
                         Body = candidate;
@@ -387,26 +456,67 @@ namespace CodeWindowTabs
 
         internal void DragTo(Point point, Point offset)
         {
+            DragTo(point, offset, StripHeightForDpi(Native.GetDpiForPoint(point)));
+        }
+
+        internal void DragTo(Point point, Point offset, int stripHeight)
+        {
+            DragTo(point, offset, stripHeight, true);
+        }
+
+        internal void PreviewDragTo(Point point, Point offset, int stripHeight)
+        {
+            DragTo(point, offset, stripHeight, false);
+        }
+
+        internal DragState CaptureDragState()
+        {
+            return new DragState(Body, normalBody, Maximized);
+        }
+
+        internal void CancelDrag(DragState state)
+        {
+            if (Active == null || !Active.Alive) return;
+            if (Body != state.Body && !placeWindow(Active.Window, state.Body))
+            {
+                ReportFailure(Operation("drag-cancel", Active), "not-restored",
+                    "Windows could not restore \"" + ProjectName(Active) +
+                    "\" after the drag was canceled. Move it slightly and try again.");
+                return;
+            }
+            Body = state.Body;
+            normalBody = state.NormalBody;
+            Maximized = state.Maximized;
+            ClearFailure(Operation("drag-cancel", Active));
+        }
+
+        private void DragTo(Point point, Point offset, int stripHeight, bool reportFailures)
+        {
             if (Active == null || !Active.Alive) return;
             Native.Placement previous;
             if (!Native.TryCapture(Active.Window, out previous))
             {
-                ReportFailure(Operation("drag-place", Active), "state-unavailable",
-                    "Windows did not expose the state of \"" + ProjectName(Active) +
-                    "\". Release the mouse and try dragging again.");
+                if (reportFailures)
+                    ReportFailure(Operation("drag-place", Active), "state-unavailable",
+                        "Windows did not expose the state of \"" + ProjectName(Active) +
+                        "\". Release the mouse and try dragging again.");
                 return;
             }
             Rectangle previousBounds = Native.Bounds(Active.Window);
-            var baseBody = Maximized ? Fit(normalBody, false) : Body;
+            Rectangle work = DesktopWorkingArea();
+            var baseBody = Maximized ? FitToWorkingArea(normalBody, work, false, stripHeight) : Body;
             var candidate = new Rectangle(point.X - Math.Min(offset.X, baseBody.Width - 24),
-                point.Y - offset.Y + StripHeight, baseBody.Width, baseBody.Height);
+                point.Y - offset.Y + stripHeight, baseBody.Width, baseBody.Height);
+            candidate = FitToWorkingArea(candidate, work, false, stripHeight);
+            if (candidate == Body && Native.Bounds(Active.Window) == candidate) return;
             if (!placeWindow(Active.Window, candidate))
             {
                 bool recovered = Native.TryRestorePlacement(Active.Window, previous, previousBounds);
-                ReportFailure(Operation("drag-place", Active), recovered ? "recovered" : "not-recovered",
-                    "Windows could not move \"" + ProjectName(Active) + "\". " +
-                    (recovered ? "Its prior position was restored." :
-                        "Release the mouse, then drag the tab strip again."));
+                if (reportFailures)
+                    ReportFailure(Operation("drag-place", Active), recovered ? "recovered" : "not-recovered",
+                        "Windows could not move \"" + ProjectName(Active) + "\". " +
+                        (recovered ? "Its prior position was restored." :
+                            "Release the mouse, then drag the tab strip again."));
                 return;
             }
             Maximized = false;

@@ -1,11 +1,11 @@
 using System;
 using System.Drawing;
 
-namespace CodeWindowTabs
+namespace VSCTabs
 {
     internal sealed class DragGesture
     {
-        private readonly int threshold;
+        private int threshold;
         private Point start;
         private Point offset;
         private bool pointerPending;
@@ -20,6 +20,15 @@ namespace CodeWindowTabs
         internal bool PointerPending { get { return pointerPending; } }
         internal bool Dragging { get { return dragging; } }
         internal Point Offset { get { return offset; } }
+        internal int Threshold { get { return threshold; } }
+
+        internal void SetThreshold(int value)
+        {
+            if (value < 1) throw new ArgumentOutOfRangeException("value");
+            if (threshold == value) return;
+            Reset();
+            threshold = value;
+        }
 
         internal bool Begin(bool primaryButton, bool eligibleSurface, Point location, Point cursorOffset)
         {

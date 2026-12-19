@@ -5,7 +5,7 @@ using System.Linq;
 using System.Threading;
 using System.Windows.Forms;
 
-namespace CodeWindowTabs
+namespace VSCTabs
 {
     internal static class ProjectGroupTests
     {
@@ -18,7 +18,9 @@ namespace CodeWindowTabs
             Application.SetCompatibleTextRenderingDefault(false);
             Run("group discovery, switching, release, reinclude, geometry, and restoration", TestGroupLifecycle);
             Run("failed placement preserves the valid group state and warning is deduplicated", TestFailedPlacement);
-            if (failures == 0) Console.WriteLine("All Code Window Tabs tests passed.");
+            Run("DPI strip height and multi-monitor geometry stay in physical pixels",
+                TestDpiGeometry);
+            if (failures == 0) Console.WriteLine("All VSCTabs tests passed.");
             else Console.Error.WriteLine(failures + " test group(s) failed.");
             return failures == 0 ? 0 : 1;
         }
@@ -203,6 +205,61 @@ namespace CodeWindowTabs
                 second.Close();
                 Pump();
             }
+        }
+
+        private static void TestDpiGeometry()
+        {
+            Assert(ProjectGroup.StripHeightForDpi(0) == 36 &&
+                ProjectGroup.StripHeightForDpi(96) == 36 &&
+                ProjectGroup.StripHeightForDpi(120) == 45 &&
+                ProjectGroup.StripHeightForDpi(144) == 54 &&
+                ProjectGroup.StripHeightForDpi(192) == 72,
+                "DPI strip-height scaling changed outside the expected physical-pixel table.");
+
+            Rectangle rightMonitor = new Rectangle(1920, -120, 1920, 1200);
+            Rectangle oversize = new Rectangle(3300, -260, 2200, 1500);
+            Rectangle fit = ProjectGroup.FitToWorkingArea(
+                oversize, rightMonitor, false, ProjectGroup.StripHeightForDpi(144));
+            Assert(fit == new Rectangle(1920, -66, 1920, 1146),
+                "A large body was not fitted to the target monitor with its high-DPI strip row.");
+            Assert(rightMonitor.Contains(fit) && fit.Top - rightMonitor.Top == 54,
+                "Fitted group geometry escaped the target monitor or covered the tab row.");
+
+            Rectangle leftMonitor = new Rectangle(-2560, 0, 2560, 1400);
+            Rectangle leftFit = ProjectGroup.FitToWorkingArea(
+                new Rectangle(-3000, -200, 3000, 1800), leftMonitor, false,
+                ProjectGroup.StripHeightForDpi(192));
+            Assert(leftFit == new Rectangle(-2560, 72, 2560, 1328),
+                "Negative monitor coordinates were converted or clamped incorrectly.");
+
+            Rectangle maximized = ProjectGroup.FitToWorkingArea(
+                oversize, rightMonitor, true, 54);
+            Assert(maximized == Rectangle.FromLTRB(1920, -66, 3840, 1080),
+                "Maximized group geometry did not reserve exactly the target DPI strip height.");
+
+            Rectangle left = new Rectangle(-1920, 0, 1920, 1080);
+            Rectangle right = new Rectangle(0, 0, 1920, 1080);
+            Rectangle desktop = ProjectGroup.DesktopWorkingArea(new[] { left, right });
+            Rectangle overlap = new Rectangle(-220, 80, 500, 350);
+            Assert(ProjectGroup.FitToWorkingArea(overlap, desktop, false, 36) == overlap &&
+                IntersectionArea(overlap, left) > 0 && IntersectionArea(overlap, right) > 0,
+                "Normal group geometry snapped at an adjacent negative-coordinate monitor boundary.");
+            Rectangle stacked = new Rectangle(-960, 1080, 1920, 1080);
+            Rectangle stackedDesktop = ProjectGroup.DesktopWorkingArea(new[] { left, right, stacked });
+            Rectangle verticalOverlap = new Rectangle(-200, 950, 500, 350);
+            Assert(ProjectGroup.FitToWorkingArea(verticalOverlap, stackedDesktop, false, 36) ==
+                verticalOverlap && IntersectionArea(verticalOverlap, left) > 0 &&
+                IntersectionArea(verticalOverlap, stacked) > 0,
+                "Normal group geometry snapped at a vertically adjacent monitor boundary.");
+            Rectangle outerEdge = new Rectangle(1700, 80, 500, 350);
+            Assert(ProjectGroup.FitToWorkingArea(outerEdge, desktop, false, 36).Right == desktop.Right,
+                "Normal group geometry no longer stops at the outside of the desktop.");
+        }
+
+        private static int IntersectionArea(Rectangle first, Rectangle second)
+        {
+            Rectangle overlap = Rectangle.Intersect(first, second);
+            return overlap.IsEmpty ? 0 : overlap.Width * overlap.Height;
         }
 
         private static bool BoundsEqual(Rectangle first, Rectangle second, int tolerance)

@@ -1,0 +1,99 @@
+name: Bug report
+description: Report reproducible VSCTabs behavior on Windows 11.
+title: "[Bug]: "
+labels:
+  - bug
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thank you for reducing the report to a small, privacy-safe reproduction.
+
+        Do not include credentials, tokens, private paths, project names, source
+        code, file contents, notifications, or sensitive window content. Replace
+        project labels with synthetic examples. For suspected vulnerabilities,
+        read [SECURITY.md](https://github.com/barichter/VSCTabs/blob/main/SECURITY.md)
+        and do not submit sensitive details here or to an unverified channel.
+        Private vulnerability reporting is not yet enabled and verified.
+
+  - type: checkboxes
+    id: checks
+    attributes:
+      label: Before reporting
+      options:
+        - label: I reviewed the user guide and support scope.
+          required: true
+        - label: I can reproduce this on the current source or a published release asset, if available.
+          required: true
+        - label: The report does not expose credentials, private paths, or sensitive window content.
+          required: true
+
+  - type: input
+    id: app-version
+    attributes:
+      label: VSCTabs version
+      description: The value shown in the three-dot group menu.
+      placeholder: "0.2.11"
+    validations:
+      required: true
+
+  - type: textarea
+    id: environment
+    attributes:
+      label: Windows and Visual Studio Code
+      description: Include Windows 11 version/build, VS Code version, and Stable or Insiders edition.
+      placeholder: "Windows 11 build; VS Code Stable or Insiders version"
+    validations:
+      required: true
+
+  - type: textarea
+    id: display
+    attributes:
+      label: Monitor and scaling setup
+      description: Include monitor count, arrangement, resolutions, and scaling percentages. Avoid device serial numbers or account details.
+      placeholder: "Two displays; 1920x1080 at 100% and 2560x1440 at 150%; local desktop"
+    validations:
+      required: true
+
+  - type: textarea
+    id: steps
+    attributes:
+      label: Reproduction steps
+      description: Give the smallest deterministic sequence. Use labels such as Demo API and Demo Docs.
+      placeholder: |
+        1. Open Demo API in one VS Code window.
+        2. Open Demo Docs in another window.
+        3. Start VSCTabs.
+        4. Select or drag ...
+    validations:
+      required: true
+
+  - type: textarea
+    id: expected
+    attributes:
+      label: Expected behavior
+    validations:
+      required: true
+
+  - type: textarea
+    id: actual
+    attributes:
+      label: Actual behavior
+      description: Include only the exact visible warning text if it is safe to share.
+    validations:
+      required: true
+
+  - type: textarea
+    id: frequency
+    attributes:
+      label: Frequency and recovery
+      description: State whether it happens every time, and whether a restart, restore, release, or taskbar action recovers it.
+    validations:
+      required: true
+
+  - type: textarea
+    id: attachments
+    attributes:
+      label: Privacy-reviewed attachments
+      description: Optional links or filenames. Crop taskbars, titles, paths, terminals, notifications, and editor content unless essential.
+      placeholder: "None, or a description of an attachment that contains only synthetic labels."

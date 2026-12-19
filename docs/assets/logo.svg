@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256"
+     role="img" aria-labelledby="logo-title logo-desc">
+  <title id="logo-title">VSCTabs logo</title>
+  <desc id="logo-desc">Three compact window tabs above a larger outlined window, in blue, cyan, and white.</desc>
+  <rect width="256" height="256" rx="52" fill="#111827"/>
+  <rect x="40" y="58" width="56" height="34" rx="9" fill="#334155"/>
+  <rect x="100" y="58" width="56" height="34" rx="9" fill="#38BDF8"/>
+  <rect x="160" y="58" width="56" height="34" rx="9" fill="#334155"/>
+  <path d="M52 113 H204 V197 H52 Z" fill="#1E293B" stroke="#E2E8F0" stroke-width="8"/>
+  <path d="M52 139 H204" stroke="#64748B" stroke-width="6"/>
+  <circle cx="74" cy="126" r="4" fill="#60A5FA"/>
+  <path d="M70 161 H171 M70 178 H148" stroke="#94A3B8" stroke-width="8" stroke-linecap="round"/>
+</svg>

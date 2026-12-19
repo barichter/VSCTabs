@@ -7,8 +7,8 @@ if errorlevel 1 (
   popd
   exit /b 1
 )
-set "temporary=artifacts\CodeWindowTabs.Tests.build.exe"
-set "featureTemporary=artifacts\CodeWindowTabs.FeatureTests.build.exe"
+set "temporary=artifacts\VSCTabs.Tests.build.exe"
+set "featureTemporary=artifacts\VSCTabs.FeatureTests.build.exe"
 if exist "%temporary%" del /q "%temporary%" >nul 2>&1
 if exist "%featureTemporary%" del /q "%featureTemporary%" >nul 2>&1
 set "compiler=%SystemRoot%\Microsoft.NET\Framework64\v4.0.30319\csc.exe"
@@ -29,11 +29,11 @@ if errorlevel 1 (
 set "testResult=%errorlevel%"
 del /q "%temporary%" >nul 2>&1
 if not "%testResult%"=="0" (
-  echo Code Window Tabs tests failed.
+  echo VSCTabs tests failed.
   popd
   exit /b %testResult%
 )
-"%compiler%" /nologo /optimize+ /warn:4 /target:exe /platform:anycpu /win32manifest:src\app.manifest /reference:System.Windows.Forms.dll /reference:System.Drawing.dll /out:"%featureTemporary%" tests\InteractionTests.cs src\DragGesture.cs src\Native.cs src\ProjectGroup.cs src\VsCodeLauncher.cs src\HelpDialog.cs src\TabStrip.cs
+"%compiler%" /nologo /optimize+ /warn:4 /target:exe /platform:anycpu /main:VSCTabs.InteractionTests /win32manifest:src\app.manifest /reference:System.Windows.Forms.dll /reference:System.Drawing.dll /out:"%featureTemporary%" tests\InteractionTests.cs src\DragGesture.cs src\ExecutableTrust.cs src\Native.cs src\ProjectGroup.cs src\VsCodeLauncher.cs src\SingleInstance.cs src\StartupRegistration.cs src\TraySettings.cs src\HelpDialog.cs src\TabStrip.cs src\Program.cs
 if errorlevel 1 (
   del /q "%featureTemporary%" >nul 2>&1
   echo Feature test compilation failed.
@@ -44,10 +44,10 @@ if errorlevel 1 (
 set "testResult=%errorlevel%"
 del /q "%featureTemporary%" >nul 2>&1
 if not "%testResult%"=="0" (
-  echo Code Window Tabs feature tests failed.
+  echo VSCTabs feature tests failed.
   popd
   exit /b %testResult%
 )
-echo Code Window Tabs tests passed.
+echo VSCTabs tests passed.
 popd
 exit /b 0

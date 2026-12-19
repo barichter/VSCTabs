@@ -1,0 +1,64 @@
+name: Feature request
+description: Propose a focused improvement to VSCTabs.
+title: "[Feature]: "
+labels:
+  - enhancement
+body:
+  - type: markdown
+    attributes:
+      value: |
+        VSCTabs is a small, pre-1.0 Windows utility. Focused proposals
+        that preserve its current-user, no-network, no-elevation boundary are
+        easiest to evaluate.
+
+        Do not include credentials, private paths, project names, or sensitive
+        window contents. Suspected vulnerabilities must not be submitted here;
+        read SECURITY.md for the current reporting status first.
+
+  - type: textarea
+    id: problem
+    attributes:
+      label: Problem or workflow
+      description: Describe what is difficult today without using private project data.
+      placeholder: "When I manage three synthetic demo windows, I need to ..."
+    validations:
+      required: true
+
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Proposed behavior
+      description: Describe the smallest useful behavior, including where the user starts it and what changes on screen.
+    validations:
+      required: true
+
+  - type: textarea
+    id: boundaries
+    attributes:
+      label: Scope and tradeoffs
+      description: Note any expected effect on focus, geometry, monitors/DPI, privacy, elevation, network use, or supported VS Code editions.
+    validations:
+      required: true
+
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: Alternatives considered
+      description: Include any existing menu action or workflow that partially solves the problem.
+    validations:
+      required: false
+
+  - type: input
+    id: app-version
+    attributes:
+      label: VSCTabs version
+      placeholder: "0.2.10"
+    validations:
+      required: true
+
+  - type: textarea
+    id: context
+    attributes:
+      label: Windows and VS Code context
+      description: Optional. Include Windows 11 build, VS Code version/edition, monitor count, and DPI if relevant.
+      placeholder: "Optional environment details using no account or machine identifiers."

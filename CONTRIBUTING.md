@@ -1,8 +1,13 @@
 # Contributing
 
-Code Window Tabs is intentionally a small, dependency-free Windows utility. Keep
+VSCTabs is intentionally a small, dependency-free Windows utility. Keep
 changes focused, preserve its .NET Framework 4.x and Windows 11 behavior, and do
 not add NuGet or other runtime dependencies without a clear project-level need.
+
+Before reporting a problem, review the [support scope](SUPPORT.md) and
+[user guide](docs/user-guide.md). Suspected vulnerabilities must follow the
+current [security reporting status](SECURITY.md) and must not be submitted in
+a public issue.
 
 ## Prerequisites
 
@@ -23,58 +28,67 @@ build.cmd
 test.cmd
 ```
 
-`build.cmd` writes `artifacts\CodeWindowTabs.exe`. `test.cmd` compiles and runs a
-temporary native-window harness, then removes its executable. Both scripts use
-warning level 4 and preserve older `csc.exe` compatibility.
+`build.cmd` writes `artifacts\VSCTabs.exe`. `test.cmd` compiles and runs
+disposable native-window harnesses, then removes their executables. Both scripts
+use warning level 4 and preserve older `csc.exe` compatibility.
 
-The test harness creates disposable WinForms/Win32 windows and does not require a
-live VS Code process, but it must run in a Windows desktop session. It is not a
-substitute for live VS Code desktop validation.
+The test harness does not require a live VS Code process, but it must run in an
+interactive Windows desktop session. It is not a substitute for live VS Code
+desktop validation.
 
-Interaction and launcher behavior is split into small helpers that the package-free
-harness exercises with injectable process, file, directory, and current-user
-settings boundaries. Do not make launcher tests depend on the contributor's
-installed VS Code binaries or modify their real user configuration.
+Launcher and interaction behavior is split into small helpers with injectable
+process, file, directory, and current-user settings boundaries. Do not make
+launcher tests depend on a contributor's installed VS Code binaries or modify
+real user configuration.
 
 ## Change expectations
 
-- Preserve the current single-instance, no-elevation, no-network behavior unless
-  the change is explicitly intended to alter it.
+- Preserve the current-user, single-instance, no-elevation, and no-network
+  boundary unless the change explicitly intends to alter it.
 - Prefer small, directly testable changes over framework, UI, or architecture
   rewrites.
-- Keep source language and APIs compatible with the .NET Framework 4.x `csc.exe`.
+- Keep source language and APIs compatible with the .NET Framework 4.x
+  `csc.exe`.
 - Add or update focused native-window tests when behavior changes.
-- Keep scripts relative to the repository root and do not commit generated
-  executables, test binaries, ZIP files, IDE state, or other files under
-  `artifacts\`. The sole reviewed release-binary exception is
-  `dist\CodeWindowTabs.exe`, updated together with `dist\SHA256SUMS.txt`. All
-  other executables and signing material remain untracked.
-- Remove machine-specific absolute paths and sensitive data from code, docs, logs,
-  screenshots, and issue attachments.
+- Keep scripts relative to the repository root. Do not commit generated
+  executables, tests, ZIP files, IDE state, or files under `artifacts\`. The sole
+  reviewed release binaries are `dist\CodeWindowTabs.exe` for the legacy
+  `v0.2.10` artifact and `dist\VSCTabs.exe` for a future VSCTabs release, each
+  updated together with `dist\SHA256SUMS.txt`. The legacy checksum is also
+  preserved separately in `dist\CodeWindowTabs.SHA256SUMS.txt`.
+- Remove machine-specific absolute paths and sensitive data from code, docs,
+  logs, media, and issue attachments.
 - Never commit `.pfx`, `.p12`, `.snk`, `.key`, private keys, passwords, access
   tokens, client secrets, or credential-bearing environment files.
 
-If a change affects window discovery, focus, geometry, DPI, monitors, minimize or
-restore behavior, validate it manually on Windows with both Visual Studio Code
-and Visual Studio Code Insiders when practical. Include the exact scenarios that
-were exercised in the pull request.
+If a change affects discovery, focus, geometry, DPI, monitors, minimize/restore,
+or release behavior, validate on Windows 11 with Visual Studio Code and, when
+practical, Visual Studio Code Insiders. Report the exact scenarios exercised in
+the pull request.
 
-Launcher changes should also be checked for direct-process startup (no shell
-command), Stable/Insiders deduplication and order, quoted paths with spaces,
-custom `.exe` validation, current-user-only persistence, existing-instance
-handoff, and recoverable missing or denied-executable behavior.
+Launcher changes should cover direct-process startup, Stable/Insiders
+deduplication and order, quoted paths with spaces, custom `.exe` validation,
+current-user-only persistence, existing-instance handoff, and recoverable
+missing/denied executable behavior.
 
-Tab interaction changes must keep click selection, tab-specific right-click, group
-drag, and overflow navigation distinct. Reorder tests should exercise first,
+Tab interaction changes should keep click selection, tab-specific right-click,
+group drag, and overflow navigation distinct. Reorder tests should cover first,
 middle, and last destinations, active identity, cancellation, and released
-projects without relying on a live VS Code window.
+projects.
 
 ## Issues and pull requests
 
-For issues, include Windows and VS Code versions, whether VS Code Insiders is in
-use, monitor and scaling details, the relevant controls or window state, expected
-and actual behavior, and clear reproduction steps. Do not attach credentials,
-tokens, private project paths, or unnecessary personal window contents.
+Use the repository's issue forms. For a bug report, include:
+
+- VSCTabs, Windows, and VS Code versions;
+- Stable or Insiders edition;
+- monitor count, arrangement, and display scaling;
+- expected and actual behavior; and
+- the smallest reproducible steps.
+
+Do not include credentials, tokens, private project names or paths, file
+contents, notification text, or unnecessary window contents. Redact or crop
+attachments and replace all project labels with synthetic examples.
 
 For pull requests:
 
@@ -84,10 +98,12 @@ For pull requests:
 4. Report compiler warnings and any live desktop validation performed.
 5. Note validation that was not possible.
 
-For security-sensitive reports, do not include exploitable details or secrets in
-a public issue; contact the repository owner through a private channel.
+Do not use a pull request or public issue for an exploitable security detail.
+Follow [SECURITY.md](SECURITY.md).
+
+The maintainer-only package, signing, metadata, and publication checks are in
+[docs/maintainers/release-process.md](docs/maintainers/release-process.md).
 
 ## Licensing
 
-Contributions to this repository are provided under the
-[MIT License](LICENSE).
+Contributions to this repository are provided under the [MIT License](LICENSE).

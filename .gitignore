@@ -25,8 +25,9 @@ packages/
 *.zip
 *.nupkg
 
-# The sole prebuilt executable exception is the reviewed release binary.
+# Reviewed release binaries remain exceptions; CodeWindowTabs.exe is the legacy v0.2.10 artifact.
 !dist/CodeWindowTabs.exe
+!dist/VSCTabs.exe
 
 # Signing material (never commit private keys or credentials)
 *.pfx
