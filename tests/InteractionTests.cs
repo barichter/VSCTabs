@@ -2543,7 +2543,8 @@ namespace VSCTabs
                 Assert(strip.Left == firstStripLocation.X && strip.Bottom == group.Body.Top,
                     "Returning to 96 DPI detached the strip from the active window.");
 
-                Point finalStripLocation = new Point(destinationWork.Left + 190,
+                Point finalStripLocation = new Point(Math.Min(destinationWork.Left + 190,
+                    physicalWork.Right - sourceBody.Width - 20),
                     destinationWork.Top + 125);
                 Point finalPointer = new Point(finalStripLocation.X + offset.X,
                     finalStripLocation.Y + offset.Y);
