@@ -64,5 +64,6 @@ The project does not provide:
 
 For suspected security vulnerabilities, read [SECURITY.md](SECURITY.md) first
 and do **not** submit sensitive details in a public issue or to an unverified
-channel. Private vulnerability reporting is not yet enabled and verified; no
-repository-approved fallback is available.
+channel. Use GitHub's
+[private vulnerability report](https://github.com/barichter/VSCTabs/security/advisories/new);
+GitHub sign-in is required.

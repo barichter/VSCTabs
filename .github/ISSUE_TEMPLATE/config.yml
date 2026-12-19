@@ -1,8 +1,8 @@
 blank_issues_enabled: false
 contact_links:
-  - name: Security reporting is not yet enabled — read the policy first
-    url: https://github.com/barichter/VSCTabs/blob/main/SECURITY.md
-    about: Do not submit vulnerability details to a public issue or an unverified channel.
+  - name: Report a vulnerability privately
+    url: https://github.com/barichter/VSCTabs/security/advisories/new
+    about: GitHub sign-in is required; do not submit vulnerability details to a public issue.
   - name: Review the support scope and privacy-safe diagnostic checklist
     url: https://github.com/barichter/VSCTabs/blob/main/SUPPORT.md
     about: Confirm the supported Windows, VS Code, and pre-1.0 support boundary.

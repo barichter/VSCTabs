@@ -14,25 +14,22 @@ setting change, or publication.
       request #13 to `main`; post-merge Windows CI passed.
 - [ ] Obtain independent review of the saved real privacy-safe product image.
 - [ ] Record the owner decision for unsigned versus signed publication.
-- [ ] Approve any visibility change; then enable and verify GitHub private
-      vulnerability reporting immediately.
+- [x] Make the repository public after owner-directed continuation; enable and
+      verify GitHub private vulnerability reporting immediately.
 - [ ] Obtain final publication approval and re-download, hash, inspect, and
       launch every published asset.
 
-Pragmatic preparation defaults: preserve Git history and binary blobs, keep the
-repository private, and treat the unsigned candidate as unapproved until the
-owner decides. The custom private-reporting form is prepared locally; GitHub
-activation and verification still require the approved public visibility step.
+Git history and binary blobs were preserved. The repository is public, and
+GitHub reports private vulnerability reporting as enabled. The unsigned
+candidate remains a separate publication-policy decision.
 
 ## Owner decisions and external gates
 
 - [ ] Decide and record whether publication uses a signed or unsigned binary.
-- [ ] Decide whether to preserve or rewrite existing public history and binary
-      blobs.
-- [ ] Establish, test, and approve the external private security-reporting
-      route. GitHub documents it for public repositories; while this repository
-      is private, obtain a separate visibility/administration approval and plan
-      to enable and verify it immediately after the approved change.
+- [x] Preserve existing history and binary blobs; no rewrite was performed.
+- [x] Enable and verify the external private security-reporting route. The
+      owner has administrator access to repository security advisories; no
+      synthetic vulnerability report was submitted to test notifications.
 - [ ] Approve a privacy-reviewed real product capture.
 - [ ] Complete the live Windows 11 Stable/Insiders matrix or record explicit
       residual-risk acceptance.
@@ -72,11 +69,12 @@ verification is contractually unavailable when `GITHUB_ACTIONS=true`.
 
 ## Draft and post-publication checks
 
-- [ ] Confirm no unexpected GitHub Release or assets already exist for the tag.
-- [ ] Create a draft only after separate publication-preparation approval.
-- [ ] Attach the exact executable, versioned ZIP, and `SHA256SUMS.txt`; record
-      the actual signature state without implying publisher trust from a
-      checksum.
+- [x] Confirm no unexpected GitHub Release or assets existed before draft
+      preparation.
+- [x] Create the private draft after owner-directed continuation.
+- [x] Attach the exact executable, versioned ZIP, and `SHA256SUMS.txt`; the
+      uploaded assets match the strict workflow hashes and the executable is
+      unsigned.
 - [ ] Confirm README links and release-note facts match the draft.
 - [ ] Keep the release draft until a separate explicit publication approval.
 - [ ] Re-run the download, checksum/signature, allowlist, and launch checks
