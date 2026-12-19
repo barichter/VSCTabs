@@ -1362,13 +1362,16 @@ namespace VSCTabs
                         Assert(exitCode == 0,
                             "The isolated ordinary duplicate did not exit through the duplicate path. " +
                             "Exit " + exitCode + ". " + output.Trim());
-                        for (int attempt = 0; attempt < 100 &&
-                            Interlocked.CompareExchange(ref received, 0, 0) == 0; attempt++)
-                            Thread.Sleep(20);
-                        Pump();
-                        Assert(Interlocked.CompareExchange(ref received, 0, 0) == 1 &&
-                            strip.Visible,
-                            "An ordinary duplicate did not ask the existing instance to show once.");
+                        bool restored = Native.WaitForState(delegate
+                        {
+                            Application.DoEvents();
+                            return Interlocked.CompareExchange(ref received, 0, 0) > 0 &&
+                                strip.Visible;
+                        }, 100, 50);
+                        int receivedCount = Interlocked.CompareExchange(ref received, 0, 0);
+                        Assert(restored && receivedCount == 1,
+                            "An ordinary duplicate did not ask the existing instance to show once. " +
+                            "Notifications: " + receivedCount + "; visible: " + strip.Visible + ".");
 
                         exitCode = RunSingleInstanceProbeProcess(
                             legacyName, currentName, commandName, true, out output);
