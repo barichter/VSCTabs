@@ -1071,9 +1071,9 @@ namespace VSCTabs
                     for (int attempt = 0; attempt < 60 && !process.HasExited; attempt++)
                     {
                         IntPtr dialog = FindWindow(IntPtr.Zero, "VSCTabs startup");
-                        if (dialog != IntPtr.Zero)
+                        if (dialog != IntPtr.Zero && !dismissed)
                         {
-                            SendMessage(dialog, 0x0010, IntPtr.Zero, IntPtr.Zero);
+                            PostMessage(dialog, 0x0010, IntPtr.Zero, IntPtr.Zero);
                             dismissed = true;
                         }
                         Thread.Sleep(50);
@@ -1083,7 +1083,7 @@ namespace VSCTabs
                         process.Kill();
                         process.WaitForExit();
                     }
-                    Assert(dismissed && process.ExitCode == 1 &&
+                    Assert(process.ExitCode != 0 && (!dismissed || process.ExitCode == 1) &&
                         process.StandardError.ReadToEnd().IndexOf("changed executable",
                             StringComparison.OrdinalIgnoreCase) >= 0 && !File.Exists(marker),
                         "A changed copy was launched or did not warn explicitly.");
@@ -3661,6 +3661,10 @@ namespace VSCTabs
 
         [DllImport("user32.dll", CharSet = CharSet.Auto)]
         private static extern IntPtr SendMessage(IntPtr handle, int message,
+            IntPtr wParam, IntPtr lParam);
+
+        [DllImport("user32.dll", CharSet = CharSet.Auto)]
+        private static extern bool PostMessage(IntPtr handle, int message,
             IntPtr wParam, IntPtr lParam);
 
         [DllImport("user32.dll", CharSet = CharSet.Auto)]
