@@ -23,7 +23,7 @@ body:
       options:
         - label: I reviewed the user guide and support scope.
           required: true
-        - label: I can reproduce this on the current v0.2.10 source or release asset.
+        - label: I can reproduce this on the current source or a published release asset, if available.
           required: true
         - label: The report does not expose credentials, private paths, or sensitive window content.
           required: true
@@ -33,7 +33,7 @@ body:
     attributes:
       label: VSCTabs version
       description: The value shown in the three-dot group menu.
-      placeholder: "0.2.10"
+      placeholder: "0.2.11"
     validations:
       required: true
 

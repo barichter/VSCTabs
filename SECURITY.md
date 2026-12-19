@@ -7,6 +7,13 @@ repository. There is therefore no operational project endpoint for sensitive
 security details, and no repository-approved fallback contact is currently
 advertised.
 
+GitHub documents private vulnerability reporting for **public repositories**.
+This repository is currently private, so the feature cannot be verified here.
+Do not change visibility merely to try the endpoint: obtain separate owner
+approval and an administration plan that enables and verifies the route
+immediately after visibility changes. Until then, keep reporting unavailable in
+all public copy and do not invent a fallback.
+
 Do **not** open a public issue, pull request, or discussion with vulnerability
 details. Do not send a report, credentials, exploit evidence, or private project
 data to an assumed contact or an unverified page. If the private channel is not
@@ -45,6 +52,12 @@ steps:
       `.github/ISSUE_TEMPLATE/config.yml`) together with the verified URL, then
       rerun the packaged-document and release gates.
 
+GitHub's [private vulnerability reporting instructions](https://docs.github.com/en/code-security/how-tos/report-and-fix-vulnerabilities/configure-vulnerability-reporting/configure-for-a-repository)
+describe the public-repository requirement and the reporting form.
+The repository includes a privacy-safe custom form at
+`.github/VULNERABILITY_REPORT.yml`; it is prepared but not active while this
+repository remains private.
+
 Until every item is complete, documentation and issue templates must describe
 private reporting as unavailable and must not provide a guessed or fake
 fallback.
@@ -56,7 +69,7 @@ security-response service-level agreement.
 
 | Version | Support |
 | --- | --- |
-| `v0.2.10` / current 0.2.10 source | Best-effort assessment and fixes when maintainers have capacity |
+| `v0.2.11` / current 0.2.11 source candidate | Best-effort assessment and fixes when maintainers have capacity |
 | Earlier releases | Not supported |
 
 Windows 11 and the system .NET Framework 4.x runtime are part of the supported

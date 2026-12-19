@@ -21,8 +21,11 @@ Reorder projects
 Move and resize
   Drag the dotted grip or blank strip space to move the group. Resize the visible
   VS Code window to change the shared size.
-  Crossing monitors remeasures the strip for the target DPI. A tab drag in progress
-  is canceled before stale coordinates or order can be committed.
+  The strip stays attached to the active window throughout the drag. The window
+  can overlap adjacent monitors and is not snapped to either one. Crossing
+  remeasures the strip for the target DPI.
+  A tab reorder in progress is canceled on DPI changes; dragging the group itself
+  is not canceled.
 
 Maximize or restore
   Double-click the dotted grip, or use the three-dot group menu.
@@ -35,6 +38,14 @@ Click the + button, choose a Visual Studio Code edition, and select:
   - Open Folder...
 
 Use Choose custom VS Code executable... for a portable or nonstandard install.
+VSCTabs saves the selected path and a SHA-256 identity. Before each custom
+launch, it verifies the file again and asks you to select it again if it changed.
+Custom executables on UNC or network paths, reparse-mediated paths, removable
+drives, or file and directory locations writable by unprivileged accounts are
+blocked. Move a portable build into a protected fixed-local install directory
+before selecting it.
+Older path-only custom settings are not launched until reselected. Automatically
+detected Stable and Insiders installations are not custom identity-checked.
 
 RELEASE A PROJECT
 
@@ -58,6 +69,8 @@ group menu, choose Settings, and select Show tray icon.
 
 When the icon is enabled, right-click it for Show tab strip, Hide tab strip,
 Start with Windows (in tray), Help, and Exit and release all windows.
+Show tab strip is on by default for normal launches; the check mark shows the
+current visibility choice.
 Double-clicking the icon or choosing Show tab strip restores the strip and its
 keyboard access.
 To quit VSCTabs, right-click the tray icon and choose Exit and release all windows.
@@ -81,12 +94,26 @@ is later disabled, Windows startup still honors the executable but opens the
 strip normally instead of starting hidden. Tray access and Windows startup are
 separate preferences, and the startup check is enabled only for the exact current
 executable command with its tray switch.
+The three-dot menu also has Start with Windows, available without enabling the
+tray icon. It controls the same setting and launches at your next Windows sign-in
+after sign-out or reboot. If the executable is unavailable for startup, the menu
+explains why; a stale, invalid, or unsafe entry can also be removed there.
+
+Signed copies in protected fixed-local locations can enable startup directly.
+For an unsigned or user-writable copy on a fixed local, non-reparse path, choose
+Start with Windows and approve that exact copy. VSCTabs verifies its SHA-256 at
+sign-in and will not launch it if it changed. Approve the new copy again after
+rebuilding or moving it. A matching older unverified entry is shown as unsafe
+and can be removed or replaced. The approved copy uses Windows PowerShell as a
+local verifier; it does not use the network.
 
 To disable automatic startup, reopen the tray menu and uncheck Start with Windows
-(in tray). If you moved the executable, a stale command is shown as off; select
-the setting once to replace VSCTabs' command with its new path. Tray errors remain visible
-and the check mark is updated only after the startup setting can be read or
-changed successfully.
+(in tray). A moved or edited command is shown as stale, not disabled, and an
+unreadable non-text value is shown as invalid. VSCTabs warns in either case and
+adds a removal command that deletes the existing entry without replacing it.
+Select the main startup setting instead if you want to replace the old command.
+Tray errors remain visible, and the check mark is updated only after the startup
+setting can be read or changed successfully.
 
 RECOVERY
 
@@ -108,7 +135,8 @@ TROUBLESHOOTING
 - If a tab behaves independently, use Include released windows again.
 - If focus or placement is rejected, activate or move that VS Code window once,
   then retry.
-- If a custom launch fails, confirm the executable still exists or choose it again.
+- If a custom launch fails, confirm the executable still exists. If it changed or
+  came from an older path-only setting, choose it again to approve its identity.
 - If Windows displays an unknown-publisher warning, the executable is currently
   unsigned. Use only a binary whose origin you trust.
 

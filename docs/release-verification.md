@@ -32,6 +32,22 @@ The verifier itself never creates or repairs a package. The packaging command
 creates the package, and the verifier checks it. It can be called from any
 directory because it resolves the repository root from its own location.
 
+## Current checkout remediation evidence
+
+On 2026-12-18, `build.cmd`, `test.cmd`, and `git diff --check` passed for the
+`0.2.11` candidate. The unsigned candidate was placed at `dist\VSCTabs.exe`
+with its SHA-256 manifest from the deterministic build; owner review is still
+pending. `release.cmd local` and
+`verify-release.cmd unsigned local` passed, including two byte-identical builds,
+native-window tests, exact package contents, and prohibited-content checks.
+The executable SHA-256 is
+`A7D28E11787F3E86FF2762758FB023919A71A85F9A99A7107FA856FC1BC55F26`; the local
+ZIP SHA-256 is `CAF37D35EDCB8B6841CA967719AB1480DC4971E89745EE593E8972F9898B55F7`.
+This is local evidence only: it does not approve a release, replace the
+historical `v0.2.10` tag, or satisfy strict provenance. The default `main`
+branch also lacks the newer publication-facing policy and asset documentation;
+those files must be merged before changing repository visibility.
+
 ## Strict release-candidate contract
 
 Strict mode requires all of the following:

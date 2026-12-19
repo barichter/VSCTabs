@@ -1,5 +1,6 @@
 using Microsoft.Win32;
 using System;
+using System.Collections.Generic;
 using System.IO;
 using System.Security;
 using System.Text;
@@ -34,7 +35,35 @@ namespace VSCTabs
         bool TryDelete(out string error);
     }
 
-    internal sealed class CurrentUserStartupRegistrationStore : IStartupRegistrationStore
+    internal enum StartupRegistrationState
+    {
+        Missing,
+        Current,
+        Stale,
+        Invalid,
+        Unsafe
+    }
+
+    internal sealed class StartupRegistrationReadResult
+    {
+        internal readonly string[] CommandLines;
+        internal readonly bool ContainsInvalidValue;
+
+        internal StartupRegistrationReadResult(string[] commandLines,
+            bool containsInvalidValue)
+        {
+            CommandLines = commandLines ?? new string[0];
+            ContainsInvalidValue = containsInvalidValue;
+        }
+    }
+
+    internal interface IStartupRegistrationStateStore
+    {
+        bool TryReadState(out StartupRegistrationReadResult result, out string error);
+    }
+
+    internal sealed class CurrentUserStartupRegistrationStore :
+        IStartupRegistrationStore, IStartupRegistrationStateStore
     {
         private const string KeyPath = @"Software\Microsoft\Windows\CurrentVersion\Run";
         private const string ValueName = "VSCTabs";
@@ -66,25 +95,40 @@ namespace VSCTabs
         public bool TryRead(out string commandLine, out string error)
         {
             commandLine = null;
+            StartupRegistrationReadResult result;
+            if (!TryReadState(out result, out error)) return false;
+            if (result.ContainsInvalidValue)
+            {
+                error = "The VSCTabs startup entry cannot be read because " +
+                    "it is not a text registry value.";
+                return false;
+            }
+            if (result.CommandLines.Length > 0)
+                commandLine = result.CommandLines[0];
+            return true;
+        }
+
+        public bool TryReadState(out StartupRegistrationReadResult result, out string error)
+        {
+            result = null;
             error = null;
             try
             {
                 using (RegistryKey key = Registry.CurrentUser.OpenSubKey(keyPath, false))
                 {
-                    if (key == null) return true;
-                    object value = key.GetValue(valueName, null,
-                        RegistryValueOptions.DoNotExpandEnvironmentNames);
-                    if (value == null)
-                        value = key.GetValue(legacyValueName, null,
-                            RegistryValueOptions.DoNotExpandEnvironmentNames);
-                    if (value == null) return true;
-                    commandLine = value as string;
-                    if (commandLine == null)
+                    if (key == null)
                     {
-                        error = "The VSCTabs startup entry cannot be read because " +
-                            "it is not a text registry value.";
-                        return false;
+                        result = new StartupRegistrationReadResult(new string[0], false);
+                        return true;
                     }
+                    var commandLines = new List<string>();
+                    bool containsInvalidValue = false;
+                    ReadTextValue(key, valueName, commandLines, ref containsInvalidValue);
+                    if (!String.Equals(valueName, legacyValueName, StringComparison.Ordinal))
+                        ReadTextValue(key, legacyValueName, commandLines,
+                            ref containsInvalidValue);
+                    result = new StartupRegistrationReadResult(commandLines.ToArray(),
+                        containsInvalidValue);
                     return true;
                 }
             }
@@ -104,6 +148,19 @@ namespace VSCTabs
                     "current Windows user because of a registry I/O failure.";
             }
             return false;
+        }
+
+        private static void ReadTextValue(RegistryKey key, string name,
+            List<string> commandLines, ref bool containsInvalidValue)
+        {
+            object value = key.GetValue(name, null,
+                RegistryValueOptions.DoNotExpandEnvironmentNames);
+            if (value == null) return;
+            string commandLine = value as string;
+            if (commandLine == null)
+                containsInvalidValue = true;
+            else
+                commandLines.Add(commandLine);
         }
 
         public bool TryWrite(string commandLine, out string error)
@@ -186,17 +243,27 @@ namespace VSCTabs
     {
         private readonly IStartupRegistrationStore store;
         private readonly string executablePath;
+        private readonly Func<string, string> getExecutableTrustError;
 
         internal StartupRegistration(IStartupRegistrationStore registrationStore,
             string currentExecutablePath)
+            : this(registrationStore, currentExecutablePath,
+                ExecutableTrust.GetStartupExecutablePathError) { }
+
+        internal StartupRegistration(IStartupRegistrationStore registrationStore,
+            string currentExecutablePath,
+            Func<string, string> executableTrustError)
         {
             if (registrationStore == null)
                 throw new ArgumentNullException("registrationStore");
             if (String.IsNullOrWhiteSpace(currentExecutablePath))
                 throw new ArgumentException("The current executable path is required.",
                     "currentExecutablePath");
+            if (executableTrustError == null)
+                throw new ArgumentNullException("executableTrustError");
             store = registrationStore;
             executablePath = currentExecutablePath;
+            getExecutableTrustError = executableTrustError;
         }
 
         internal static string BuildCommandLine(string currentExecutablePath)
@@ -205,6 +272,55 @@ namespace VSCTabs
                 throw new ArgumentException("The current executable path is required.",
                     "currentExecutablePath");
             return QuoteArgument(currentExecutablePath) + " " + StartupArguments.TraySwitch;
+        }
+
+        internal static string BuildVerifiedCommandLine(string currentExecutablePath, string hash)
+        {
+            if (String.IsNullOrWhiteSpace(currentExecutablePath))
+                throw new ArgumentException("The current executable path is required.",
+                    "currentExecutablePath");
+            if (!VsCodeLauncher.IsValidSha256(hash))
+                throw new ArgumentException("A SHA-256 executable identity is required.", "hash");
+            string powershell = Path.Combine(Environment.SystemDirectory, "WindowsPowerShell",
+                "v1.0", "powershell.exe");
+            string script = BuildVerifiedScript(currentExecutablePath, hash);
+            string encoded = Convert.ToBase64String(Encoding.Unicode.GetBytes(script));
+            return QuoteArgument(powershell) + " -NoProfile -NonInteractive -WindowStyle Hidden " +
+                "-EncodedCommand " + encoded;
+        }
+
+        private static string BuildVerifiedScript(string path, string hash)
+        {
+            return "$ErrorActionPreference='Stop';\n" +
+                "try {\n" +
+                " $path='" + path.Replace("'", "''") + "';\n" +
+                " $expected='" + hash.ToUpperInvariant() + "';\n" +
+                " $file=[IO.FileInfo]::new($path);\n" +
+                " if ($path.StartsWith('\\\\') -or " +
+                "[IO.DriveInfo]::new([IO.Path]::GetPathRoot($path)).DriveType -ne " +
+                "[IO.DriveType]::Fixed) { throw 'not a fixed local path' };\n" +
+                " $directory=$file.Directory;\n" +
+                " while ($null -ne $directory) { if (([IO.File]::GetAttributes($directory.FullName) " +
+                "-band [IO.FileAttributes]::ReparsePoint) -ne 0) { throw 'reparse path' }; " +
+                "$directory=$directory.Parent };\n" +
+                " if (($file.Attributes -band [IO.FileAttributes]::ReparsePoint) -ne 0) " +
+                "{ throw 'reparse file' };\n" +
+                " $stream=[IO.File]::Open($path,[IO.FileMode]::Open,[IO.FileAccess]::Read," +
+                "[IO.FileShare]::Read);\n" +
+                " try { $sha=[Security.Cryptography.SHA256]::Create(); " +
+                "try { $actual=[BitConverter]::ToString($sha.ComputeHash($stream)).Replace('-','') } " +
+                "finally { $sha.Dispose() }; if ($actual -ne $expected) { throw 'changed executable' }; " +
+                "$process=Start-Process -FilePath $path -ArgumentList '--tray' -PassThru; " +
+                "if ($null -eq $process) { throw 'could not start' } } finally { $stream.Dispose() };\n" +
+                "} catch {\n" +
+                " [Console]::Error.WriteLine($_.Exception.Message);\n" +
+                " Add-Type -AssemblyName System.Windows.Forms;\n" +
+                " [void][Windows.Forms.MessageBox]::Show('VSCTabs did not start because its executable " +
+                "changed or could not be verified. Open VSCTabs and choose Start with Windows again " +
+                "to approve this copy.','VSCTabs startup',[Windows.Forms.MessageBoxButtons]::OK," +
+                "[Windows.Forms.MessageBoxIcon]::Warning);\n" +
+                " exit 1;\n" +
+                "}";
         }
 
         internal static string QuoteArgument(string value)
@@ -240,24 +356,117 @@ namespace VSCTabs
         internal bool TryGetEnabled(out bool? enabled, out string error)
         {
             enabled = null;
-            string commandLine;
-            if (!store.TryRead(out commandLine, out error)) return false;
-            enabled = String.Equals(commandLine, BuildCommandLine(executablePath),
-                StringComparison.OrdinalIgnoreCase);
+            StartupRegistrationState state;
+            if (!TryGetState(out state, out error)) return false;
+            enabled = state == StartupRegistrationState.Current;
+            return true;
+        }
+
+        internal bool TryGetState(out StartupRegistrationState state, out string error)
+        {
+            state = StartupRegistrationState.Missing;
+            var stateStore = store as IStartupRegistrationStateStore;
+            StartupRegistrationReadResult result;
+            if (stateStore != null)
+            {
+                if (!stateStore.TryReadState(out result, out error)) return false;
+            }
+            else
+            {
+                string commandLine;
+                if (!store.TryRead(out commandLine, out error)) return false;
+                result = new StartupRegistrationReadResult(
+                    commandLine == null ? new string[0] : new[] { commandLine }, false);
+            }
+
+            if (result.ContainsInvalidValue)
+                state = StartupRegistrationState.Invalid;
+            else if (result.CommandLines.Length == 0)
+                state = StartupRegistrationState.Missing;
+            else if (result.CommandLines.Length == 1 &&
+                String.Equals(result.CommandLines[0], BuildCommandLine(executablePath),
+                    StringComparison.OrdinalIgnoreCase))
+                state = GetExecutableTrustError() == null
+                    ? StartupRegistrationState.Current
+                    : StartupRegistrationState.Unsafe;
+            else if (result.CommandLines.Length == 1 && IsCurrentVerifiedCommand(result.CommandLines[0]))
+                state = StartupRegistrationState.Current;
+            else
+                state = StartupRegistrationState.Stale;
             error = null;
             return true;
+        }
+
+        private bool IsCurrentVerifiedCommand(string command)
+        {
+            string hash, error;
+            return TryGetStartupIdentity(out hash, out error) &&
+                String.Equals(command, BuildVerifiedCommandLine(executablePath, hash),
+                    StringComparison.OrdinalIgnoreCase);
+        }
+
+        internal bool TryGetStartupIdentity(out string hash, out string error)
+        {
+            return ExecutableTrust.TryGetStartupIdentity(executablePath, out hash, out error);
         }
 
         internal bool TrySetEnabled(bool desired, out bool? enabled, out string error)
         {
             enabled = null;
+            StartupRegistrationState state;
+            if (!TrySetState(desired, out state, out error)) return false;
+            enabled = state == StartupRegistrationState.Current;
+            return true;
+        }
+
+        internal bool TrySetState(bool desired, out StartupRegistrationState state,
+            out string error)
+        {
+            state = StartupRegistrationState.Missing;
+            if (desired)
+            {
+                string trustError = GetExecutableTrustError();
+                if (trustError != null)
+                {
+                    error = "Start with Windows is unavailable for this VSCTabs executable. " +
+                        trustError + " Use a signed copy from a protected, local installation " +
+                        "before enabling automatic startup.";
+                    return false;
+                }
+            }
             bool success = desired
                 ? store.TryWrite(BuildCommandLine(executablePath), out error)
                 : store.TryDelete(out error);
             if (!success) return false;
-            enabled = desired;
+            state = desired
+                ? StartupRegistrationState.Current
+                : StartupRegistrationState.Missing;
             error = null;
             return true;
+        }
+
+        internal bool TrySetVerifiedState(bool desired, out StartupRegistrationState state,
+            out string error)
+        {
+            state = StartupRegistrationState.Missing;
+            if (!desired) return TrySetState(false, out state, out error);
+            string hash;
+            if (!TryGetStartupIdentity(out hash, out error)) return false;
+            if (!store.TryWrite(BuildVerifiedCommandLine(executablePath, hash), out error))
+                return false;
+            state = StartupRegistrationState.Current;
+            error = null;
+            return true;
+        }
+
+        internal bool TryRemove(out StartupRegistrationState state, out string error)
+        {
+            return TrySetState(false, out state, out error);
+        }
+
+        internal string GetExecutableTrustError()
+        {
+            return getExecutableTrustError(executablePath);
         }
     }
 }

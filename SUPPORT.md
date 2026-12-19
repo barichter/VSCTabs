@@ -12,7 +12,7 @@ Best-effort support is intended for:
 - the Windows-provided .NET Framework 4.x runtime;
 - current-user Visual Studio Code or Visual Studio Code Insiders top-level
   windows; and
-- the current `v0.2.10` source/tag.
+- the current `v0.2.11` source candidate.
 
 Other Windows releases, elevated or cross-user sessions, remote desktops, other
 applications, and unusual window managers are outside the guaranteed scope.
@@ -23,8 +23,9 @@ configuration-specific testing rather than promise a fix.
 ## Before opening an issue
 
 1. Read the [user guide](docs/user-guide.md) and recovery steps.
-2. Confirm that your downloaded ZIP passed the
-   `SHA256SUMS.txt` verification procedure.
+2. If you used a published ZIP, confirm that it passed the
+   `SHA256SUMS.txt` verification procedure. If no GitHub Release is published,
+   build from reviewed source and report the checkout commit instead.
 3. Restart VSCTabs and reproduce the problem with two synthetic or
    non-sensitive VS Code windows.
 4. Check whether the affected window was intentionally released.

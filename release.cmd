@@ -2,27 +2,48 @@
 setlocal EnableExtensions DisableDelayedExpansion
 pushd "%~dp0" || exit /b 1
 
+set "RELEASE_SIGNATURE=unsigned"
 set "RELEASE_MODE=strict"
 if "%~1"=="" goto argumentsAccepted
-if /i "%~1"=="strict" goto argumentsAccepted
+if /i "%~1"=="unsigned" goto selectReleaseMode
+if /i "%~1"=="signed" (
+  set "RELEASE_SIGNATURE=signed"
+  goto selectReleaseMode
+)
+if /i "%~1"=="strict" goto legacyMode
 if /i "%~1"=="local" (
+  set "RELEASE_MODE=local"
+  goto legacyMode
+)
+goto usage
+
+:selectReleaseMode
+if "%~2"=="" goto argumentsAccepted
+if /i "%~2"=="strict" goto argumentsAccepted
+if /i "%~2"=="local" (
   set "RELEASE_MODE=local"
   goto argumentsAccepted
 )
+goto usage
 
-echo Usage: release.cmd [strict^|local]
+:legacyMode
+if not "%~2"=="" goto usage
+goto argumentsAccepted
+
+:usage
+echo Usage: release.cmd [unsigned^|signed] [strict^|local]
 echo.
 echo   strict  Default release-candidate mode. Requires an exact version tag at HEAD.
 echo   local   Development-only package. Never upload or attach this output.
+echo   unsigned  Default signature policy. Existing release behavior is unchanged.
+echo   signed    Package an externally signed executable from VSCTABS_SIGNED_INPUT before ZIP and hash creation.
+echo.
+echo The legacy forms release.cmd [strict^|local] remain equivalent to unsigned [strict^|local].
 popd
 exit /b 2
 
 :argumentsAccepted
-if not "%~2"=="" (
-  echo Usage: release.cmd [strict^|local]
-  popd
-  exit /b 2
-)
+if not "%~3"=="" goto usage
 
 set "RELEASE_PHASE=preflight"
 powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -Command ^
@@ -89,9 +110,13 @@ $ErrorActionPreference = 'Stop'
 try {
     $root = (Get-Location).Path
     $mode = $env:RELEASE_MODE
+    $signatureMode = $env:RELEASE_SIGNATURE
     $phase = $env:RELEASE_PHASE
     if ($mode -cne 'strict' -and $mode -cne 'local') {
         throw ('Unsupported RELEASE_MODE value: {0}.' -f $mode)
+    }
+    if ($signatureMode -cne 'unsigned' -and $signatureMode -cne 'signed') {
+        throw ('Unsupported RELEASE_SIGNATURE value: {0}.' -f $signatureMode)
     }
     if ($phase -cne 'preflight' -and $phase -cne 'package') {
         throw ('Unsupported RELEASE_PHASE value: {0}.' -f $phase)
@@ -141,6 +166,162 @@ try {
     if (-not (Test-Path -LiteralPath $releaseNotes -PathType Leaf)) {
         $relativeNotes = $releaseNotes.Substring($root.Length + 1)
         throw ('Required release notes file is missing: {0}. Lambert owns the release notes; do not invent or substitute fallback content.' -f $relativeNotes)
+    }
+
+    function Get-PeCertificateTable {
+        param(
+            [string]$Path,
+            [string]$Description
+        )
+
+        if (-not (Test-Path -LiteralPath $Path -PathType Leaf)) {
+            throw ('{0} is missing: {1}.' -f $Description, $Path)
+        }
+        $bytes = [IO.File]::ReadAllBytes($Path)
+        if ($bytes.Length -lt 64 -or $bytes[0] -ne 0x4D -or $bytes[1] -ne 0x5A) {
+            throw ('{0} is not an MZ executable: {1}.' -f $Description, $Path)
+        }
+
+        $peOffset = [int][BitConverter]::ToUInt32($bytes, 0x3C)
+        if ($peOffset -lt 0 -or $peOffset -gt ($bytes.Length - 26)) {
+            throw ('{0} has an invalid PE offset: {1}.' -f $Description, $Path)
+        }
+        $optionalOffset = $peOffset + 24
+        $optionalMagic = [BitConverter]::ToUInt16($bytes, $optionalOffset)
+        $certificateOffset = if ($optionalMagic -eq 0x10B) {
+            $optionalOffset + 128
+        }
+        elseif ($optionalMagic -eq 0x20B) {
+            $optionalOffset + 144
+        }
+        else {
+            throw ('{0} is not PE32 or PE32+: {1}.' -f $Description, $Path)
+        }
+        if (($certificateOffset + 8) -gt $bytes.Length) {
+            throw ('{0} has a truncated PE optional header: {1}.' -f $Description, $Path)
+        }
+
+        $certificateStart = [int][BitConverter]::ToUInt32($bytes, $certificateOffset)
+        $certificateLength = [int][BitConverter]::ToUInt32($bytes, $certificateOffset + 4)
+        if (($certificateStart -eq 0) -ne ($certificateLength -eq 0)) {
+            throw ('{0} has an invalid Authenticode certificate table: {1}.' -f $Description, $Path)
+        }
+        if ($certificateStart -ne 0) {
+            $certificateEnd = [int64]$certificateStart + [int64]$certificateLength
+            if ($certificateStart -lt ($peOffset + 24) -or $certificateEnd -ne $bytes.Length) {
+                throw ('{0} has unexpected bytes around the Authenticode certificate table: {1}.' -f $Description, $Path)
+            }
+        }
+
+        [pscustomobject]@{
+            CertificateStart = $certificateStart
+            CertificateLength = $certificateLength
+            Bytes = $bytes
+            OptionalOffset = $optionalOffset
+            CertificateOffset = $certificateOffset
+        }
+    }
+
+    function Assert-Unsigned {
+        param(
+            [string]$Path,
+            [string]$Description = 'release executable'
+        )
+
+        $table = Get-PeCertificateTable $Path $Description
+        if ($table.CertificateStart -ne 0 -or $table.CertificateLength -ne 0) {
+            throw (
+                'Expected unsigned {0} {1}, but it contains an Authenticode certificate table.' -f
+                $Description,
+                $Path
+            )
+        }
+    }
+
+    function Assert-SignedInput {
+        param([string]$Path)
+
+        $table = Get-PeCertificateTable $Path 'signed input executable'
+        if ($table.CertificateStart -eq 0 -or $table.CertificateLength -eq 0) {
+            throw ('Signed input executable has no embedded Authenticode certificate table: {0}.' -f $Path)
+        }
+
+        try {
+            $signature = Get-AuthenticodeSignature -LiteralPath $Path -ErrorAction Stop
+        }
+        catch {
+            throw ('Signed input Authenticode verification could not run for {0}: {1}' -f $Path, $_.Exception.Message)
+        }
+        if ($null -eq $signature -or $signature.Status -ne 'Valid') {
+            $status = if ($null -eq $signature) { '<none>' } else { [string]$signature.Status }
+            $message = if ($null -eq $signature) { '' } else { [string]$signature.StatusMessage }
+            throw (
+                'Signed input Authenticode status is {0}, not Valid, for {1}: {2}' -f
+                $status,
+                $Path,
+                $message
+            )
+        }
+        if ($null -eq $signature.SignerCertificate) {
+            throw ('Signed input has no Authenticode signer certificate: {0}.' -f $Path)
+        }
+        if ($null -eq $signature.TimeStamperCertificate) {
+            throw ('Signed input is missing a trusted timestamp certificate: {0}.' -f $Path)
+        }
+    }
+
+    function Get-CanonicalPeHash {
+        param([string]$Path)
+
+        $table = Get-PeCertificateTable $Path 'PE executable'
+        $bytes = [byte[]]$table.Bytes.Clone()
+        if ($table.CertificateStart -ne 0) {
+            [Array]::Resize([ref]$bytes, $table.CertificateStart)
+        }
+        [Array]::Clear($bytes, $table.OptionalOffset + 64, 4)
+        [Array]::Clear($bytes, $table.CertificateOffset, 8)
+        $algorithm = [Security.Cryptography.SHA256]::Create()
+        try {
+            return [BitConverter]::ToString($algorithm.ComputeHash($bytes)).Replace('-', '')
+        }
+        finally {
+            $algorithm.Dispose()
+        }
+    }
+
+    $signedInputPath = $null
+    if ($signatureMode -ceq 'signed') {
+        $configuredSignedInput = $env:VSCTABS_SIGNED_INPUT
+        if ([string]::IsNullOrWhiteSpace($configuredSignedInput)) {
+            throw 'Signed packaging requires VSCTABS_SIGNED_INPUT to identify an externally signed VSCTabs executable.'
+        }
+        $configuredSignedInput = $configuredSignedInput.Trim()
+        $signedInputPath = if ([IO.Path]::IsPathRooted($configuredSignedInput)) {
+            [IO.Path]::GetFullPath($configuredSignedInput)
+        }
+        else {
+            [IO.Path]::GetFullPath((Join-Path $root $configuredSignedInput))
+        }
+        if (-not (Test-Path -LiteralPath $signedInputPath -PathType Leaf)) {
+            throw ('VSCTABS_SIGNED_INPUT does not identify an existing file: {0}.' -f $signedInputPath)
+        }
+
+        $releaseDirectory = Join-Path $root 'artifacts\release'
+        $releaseDirectoryPrefix = [IO.Path]::GetFullPath($releaseDirectory).TrimEnd('\') + '\'
+        $signedInputFullPath = [IO.Path]::GetFullPath($signedInputPath)
+        $forbiddenInputs = @(
+            [IO.Path]::GetFullPath((Join-Path $root 'artifacts\VSCTabs.exe')),
+            [IO.Path]::GetFullPath((Join-Path $root 'dist\VSCTabs.exe'))
+        )
+        if ($forbiddenInputs -contains $signedInputFullPath -or
+            $signedInputFullPath.StartsWith($releaseDirectoryPrefix, [StringComparison]::OrdinalIgnoreCase)) {
+            throw (
+                'VSCTABS_SIGNED_INPUT must be a separate signed copy outside artifacts\release and must not name the deterministic build or reviewed dist executable: {0}.' -f
+                $signedInputPath
+            )
+        }
+
+        Assert-SignedInput $signedInputPath
     }
 
     $expectedTag = 'v' + $version
@@ -274,28 +455,6 @@ try {
         }
     }
 
-    function Assert-Unsigned {
-        param([string]$Path)
-
-        $bytes = [IO.File]::ReadAllBytes($Path)
-        $peOffset = [BitConverter]::ToInt32($bytes, 60)
-        if ([BitConverter]::ToUInt32($bytes, $peOffset) -ne 0x4550) {
-            throw ('Expected a PE executable at {0}.' -f $Path)
-        }
-        $optionalHeader = $peOffset + 24
-        if ([BitConverter]::ToUInt16($bytes, $optionalHeader) -ne 0x10b) {
-            throw ('Expected a PE32 executable at {0}.' -f $Path)
-        }
-        $certificateOffset = [BitConverter]::ToUInt32($bytes, $optionalHeader + 128)
-        $certificateSize = [BitConverter]::ToUInt32($bytes, $optionalHeader + 132)
-        if ($certificateOffset -ne 0 -or $certificateSize -ne 0) {
-            throw (
-                'Expected unsigned default release executable {0}, but it contains an Authenticode certificate table.' -f
-                $Path
-            )
-        }
-    }
-
     function Get-Sha256 {
         param([string]$Path)
 
@@ -387,15 +546,42 @@ try {
     }
 
     Assert-SameBytes $builtExe $distExe
-    Assert-Unsigned $builtExe
-    Assert-Unsigned $distExe
+    Assert-Unsigned $builtExe 'deterministic build executable'
+    Assert-Unsigned $distExe 'reviewed dist executable'
+
+    $packageInput = $builtExe
+    if ($signatureMode -ceq 'signed') {
+        Assert-SignedInput $signedInputPath
+        $builtPayloadHash = Get-CanonicalPeHash $builtExe
+        $signedPayloadHash = Get-CanonicalPeHash $signedInputPath
+        if ($signedPayloadHash -cne $builtPayloadHash) {
+            throw (
+                'Signed input canonical PE payload does not match the deterministic unsigned build: signed {0}, build {1}, input {2}.' -f
+                $signedPayloadHash,
+                $builtPayloadHash,
+                $signedInputPath
+            )
+        }
+        $packageInput = $signedInputPath
+    }
 
     $releaseDirectory = Join-Path $root 'artifacts\release'
     New-Item -ItemType Directory -Path $releaseDirectory -Force | Out-Null
     $stagedExe = Join-Path $releaseDirectory 'VSCTabs.exe'
-    [IO.File]::Copy($builtExe, $stagedExe, $true)
-    Assert-SameBytes $stagedExe $distExe
-    Assert-Unsigned $stagedExe
+    [IO.File]::Copy($packageInput, $stagedExe, $true)
+    if ($signatureMode -ceq 'unsigned') {
+        Assert-SameBytes $stagedExe $distExe
+        Assert-Unsigned $stagedExe 'staged release executable'
+    }
+    else {
+        Assert-SignedInput $stagedExe
+        if ((Get-CanonicalPeHash $stagedExe) -cne $builtPayloadHash) {
+            throw 'Staged signed executable canonical PE payload changed during packaging.'
+        }
+        if ((Get-Sha256 $stagedExe) -cne (Get-Sha256 $packageInput)) {
+            throw 'Staged signed executable does not contain the externally signed input bytes.'
+        }
+    }
 
     $archivePath = Join-Path $releaseDirectory ('VSCTabs-v' + $version + '-windows.zip')
     Add-Type -AssemblyName System.IO.Compression
@@ -518,7 +704,11 @@ try {
         throw ('Release staging contains unexpected files: {0}.' -f ($stagedFiles -join ', '))
     }
 
-    Write-Host ('Staged unsigned release {0} at artifacts\release.' -f $version)
+    Write-Host (
+        'Staged {0} release {1} at artifacts\release.' -f
+        $signatureMode,
+        $version
+    )
     Write-Host (
         'SHA256 ' +
         (Get-Sha256 $stagedExe) +

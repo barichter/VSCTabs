@@ -39,9 +39,11 @@ exit /b %VERIFY_RELEASE_RESULT%
 echo Usage: verify-release.cmd [unsigned^|signed] [local]
 echo.
 echo   unsigned   Require the unsigned candidate Authenticode policy. This is the default mode under verification.
-echo   signed     Require a valid Authenticode signature for a separately approved signed candidate.
+echo   signed     Require an approved signer, RFC 3161 timestamp signer, and strict Authenticode trust.
 echo   local      Allow explicitly non-publishable local evidence; unavailable in GitHub Actions.
 echo.
+echo Signed mode requires VSCTABS_APPROVED_SIGNER_SHA256 and
+echo VSCTABS_APPROVED_TIMESTAMPER_SHA256, each set externally to a 64-hex SHA-256 certificate thumbprint.
 echo The default verification mode is strict and requires the exact version tag at the candidate commit.
 exit /b 2
 
@@ -53,6 +55,8 @@ $root = [IO.Path]::GetFullPath($env:VERIFY_RELEASE_ROOT).TrimEnd('\', '/')
 $signatureMode = $env:VERIFY_RELEASE_SIGNATURE
 $verificationMode = $env:VERIFY_RELEASE_VERIFICATION_MODE
 $workRoot = $null
+$approvedSignerSha256 = $null
+$approvedTimestamperSha256 = $null
 
 function Fail-Verification
 {
@@ -64,6 +68,56 @@ function Write-Check
 {
     param([Parameter(Mandatory = $true)][string] $Message)
     Write-Host ("VERIFY-RELEASE: {0}" -f $Message)
+}
+
+function Get-ApprovedCertificatePin
+{
+    param(
+        [Parameter(Mandatory = $true)][string] $EnvironmentName,
+        [Parameter(Mandatory = $true)][string] $Description
+    )
+
+    $value = [Environment]::GetEnvironmentVariable($EnvironmentName)
+    if ([string]::IsNullOrWhiteSpace($value))
+    {
+        Fail-Verification ("Missing approved {0} pin: signed mode requires environment variable {1}." -f $Description, $EnvironmentName)
+    }
+
+    if ($value -cnotmatch '\A[0-9A-Fa-f]{64}\z')
+    {
+        Fail-Verification ("Malformed approved {0} pin in {1}: expected exactly 64 hexadecimal SHA-256 characters." -f $Description, $EnvironmentName)
+    }
+
+    return $value.ToUpperInvariant()
+}
+
+function Get-CertificateSha256Pin
+{
+    param(
+        [AllowNull()][Security.Cryptography.X509Certificates.X509Certificate2] $Certificate,
+        [Parameter(Mandatory = $true)][string] $Description,
+        [Parameter(Mandatory = $true)][string] $Path
+    )
+
+    if ($null -eq $Certificate)
+    {
+        Fail-Verification ("Certificate identity unavailable: {0} for {1} was not present in the Authenticode signature." -f $Description, $Path)
+    }
+
+    try
+    {
+        $hash = $Certificate.GetCertHashString('SHA256')
+    }
+    catch
+    {
+        Fail-Verification ("Certificate identity unavailable: could not compute the SHA-256 thumbprint for the {0} in {1}: {2}" -f $Description, $Path, $_.Exception.Message)
+    }
+    if ($hash -cnotmatch '\A[0-9A-Fa-f]{64}\z')
+    {
+        Fail-Verification ("Certificate identity unavailable: the {0} in {1} did not produce a 64-hex SHA-256 thumbprint." -f $Description, $Path)
+    }
+
+    return $hash.ToUpperInvariant()
 }
 
 function Require-File
@@ -351,11 +405,136 @@ function Assert-PeVersion
     }
 }
 
+function Assert-Rfc3161Timestamp
+{
+    param([Parameter(Mandatory = $true)][string] $Path)
+
+    Require-File $Path 'signed PE executable'
+    $bytes = [IO.File]::ReadAllBytes($Path)
+    if ($bytes.Length -lt 64 -or $bytes[0] -ne 0x4D -or $bytes[1] -ne 0x5A)
+    {
+        Fail-Verification ("Timestamp verification failed: {0} is not an MZ executable." -f $Path)
+    }
+
+    $peOffset = [int][BitConverter]::ToUInt32($bytes, 0x3C)
+    if ($peOffset -lt 0 -or $peOffset -gt ($bytes.Length - 24))
+    {
+        Fail-Verification ("Timestamp verification failed: {0} has an invalid PE offset." -f $Path)
+    }
+    $optionalOffset = $peOffset + 24
+    $optionalMagic = [BitConverter]::ToUInt16($bytes, $optionalOffset)
+    if ($optionalMagic -eq 0x10B)
+    {
+        $certificateOffset = $optionalOffset + 128
+    }
+    elseif ($optionalMagic -eq 0x20B)
+    {
+        $certificateOffset = $optionalOffset + 144
+    }
+    else
+    {
+        Fail-Verification ("Timestamp verification failed: {0} is not PE32 or PE32+." -f $Path)
+    }
+    if (($certificateOffset + 8) -gt $bytes.Length)
+    {
+        Fail-Verification ("Timestamp verification failed: {0} has a truncated optional header." -f $Path)
+    }
+
+    $certificateStart = [int][BitConverter]::ToUInt32($bytes, $certificateOffset)
+    $certificateLength = [int][BitConverter]::ToUInt32($bytes, $certificateOffset + 4)
+    if ($certificateStart -eq 0 -or $certificateLength -eq 0)
+    {
+        Fail-Verification ("Missing RFC 3161 timestamp: {0} has no embedded Authenticode certificate table." -f $Path)
+    }
+    $certificateEnd = [int64]$certificateStart + [int64]$certificateLength
+    if ($certificateStart -lt 0 -or $certificateEnd -gt $bytes.Length)
+    {
+        Fail-Verification ("Timestamp verification failed: {0} has an invalid Authenticode certificate table." -f $Path)
+    }
+
+    try
+    {
+        Add-Type -AssemblyName System.Security -ErrorAction Stop
+    }
+    catch
+    {
+        Fail-Verification ("Timestamp verification unavailable: could not load the Windows PKCS #7 parser: {0}" -f $_.Exception.Message)
+    }
+
+    $rfc3161Oids = @(
+        '1.2.840.113549.1.9.16.2.14',
+        '1.3.6.1.4.1.311.3.3.1'
+    )
+    $foundRfc3161 = $false
+    $cursor = [int64]$certificateStart
+    while ($cursor -lt $certificateEnd)
+    {
+        if (($cursor + 8) -gt $certificateEnd)
+        {
+            Fail-Verification ("Timestamp verification failed: {0} has truncated Authenticode certificate data." -f $Path)
+        }
+
+        $entryStart = [int]$cursor
+        $entryLength = [int][BitConverter]::ToUInt32($bytes, $entryStart)
+        $revision = [BitConverter]::ToUInt16($bytes, $entryStart + 4)
+        $entryType = [BitConverter]::ToUInt16($bytes, $entryStart + 6)
+        $entryEnd = $cursor + [int64]$entryLength
+        if ($entryLength -lt 8 -or $entryEnd -gt $certificateEnd)
+        {
+            Fail-Verification ("Timestamp verification failed: {0} has an invalid Authenticode certificate entry." -f $Path)
+        }
+
+        if ($entryType -eq 0x0002 -and $revision -eq 0x0200 -and $entryLength -gt 8)
+        {
+            $pkcs7Length = $entryLength - 8
+            $pkcs7 = New-Object byte[] $pkcs7Length
+            [Array]::Copy($bytes, $entryStart + 8, $pkcs7, 0, $pkcs7Length)
+            try
+            {
+                $signedCms = New-Object Security.Cryptography.Pkcs.SignedCms
+                $signedCms.Decode($pkcs7)
+                foreach ($signerInfo in $signedCms.SignerInfos)
+                {
+                    foreach ($attribute in $signerInfo.UnsignedAttributes)
+                    {
+                        if (@($rfc3161Oids | Where-Object { $_ -ceq $attribute.Oid.Value }).Count -eq 1)
+                        {
+                            $foundRfc3161 = $true
+                            break
+                        }
+                    }
+                    if ($foundRfc3161)
+                    {
+                        break
+                    }
+                }
+            }
+            catch
+            {
+                Fail-Verification ("Timestamp verification failed: {0} has unreadable PKCS #7 Authenticode data: {1}" -f $Path, $_.Exception.Message)
+            }
+        }
+
+        $cursor = (($entryEnd + 7) -band [int64](-8))
+        if ($cursor -le [int64]$entryStart)
+        {
+            Fail-Verification ("Timestamp verification failed: {0} has non-advancing Authenticode certificate data." -f $Path)
+        }
+    }
+
+    if (-not $foundRfc3161)
+    {
+        Fail-Verification ("Missing RFC 3161 timestamp: {0} has no RFC 3161 timestamp signature attribute." -f $Path)
+    }
+}
+
 function Assert-SignatureState
 {
     param(
         [Parameter(Mandatory = $true)][string] $Path,
-        [Parameter(Mandatory = $true)][string] $Mode
+        [Parameter(Mandatory = $true)][string] $Mode,
+        [AllowNull()][string] $ApprovedSignerSha256,
+        [AllowNull()][string] $ApprovedTimestamperSha256
     )
 
     Require-File $Path 'executable for Authenticode verification'
@@ -367,6 +546,11 @@ using System.Runtime.InteropServices;
 
 public static class VSCTabsReleaseTrust
 {
+    private const uint WTD_REVOCATION_CHECK_CHAIN = 0x00000040;
+    private const uint WTD_LIFETIME_SIGNING_FLAG = 0x00000800;
+    private const uint WTD_DISABLE_MD2_MD4 = 0x00002000;
+    private const uint WTD_REVOKE_WHOLECHAIN = 0x00000001;
+
     [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
     private sealed class WinTrustFileInfo
     {
@@ -411,11 +595,11 @@ public static class VSCTabsReleaseTrust
             WinTrustData data = new WinTrustData();
             data.cbStruct = (uint)Marshal.SizeOf(typeof(WinTrustData));
             data.dwUIChoice = 2;
-            data.fdwRevocationChecks = 0;
+            data.fdwRevocationChecks = WTD_REVOKE_WHOLECHAIN;
             data.dwUnionChoice = 1;
             data.pFile = fileInfoPointer;
             data.dwStateAction = 1;
-            data.dwProvFlags = 0x2000;
+            data.dwProvFlags = WTD_REVOCATION_CHECK_CHAIN | WTD_LIFETIME_SIGNING_FLAG | WTD_DISABLE_MD2_MD4;
             dataPointer = Marshal.AllocHGlobal((int)data.cbStruct);
             Marshal.StructureToPtr(data, dataPointer, false);
 
@@ -476,8 +660,86 @@ public static class VSCTabsReleaseTrust
     {
         if ($status -cne 'Valid')
         {
-            Fail-Verification ("Unexpected Authenticode state: {0} is {1}; signed mode requires Valid." -f $Path, $status)
+            $trustNoSignature = [Convert]::ToUInt32('800B0100', 16)
+            $trustRevoked = [Convert]::ToUInt32('800B010C', 16)
+            $trustInvalidTimestamp = [Convert]::ToUInt32('80096005', 16)
+            $certRevocationFailure = [Convert]::ToUInt32('800B010E', 16)
+            $cryptNoRevocationCheck = [Convert]::ToUInt32('80092012', 16)
+            $cryptRevocationOffline = [Convert]::ToUInt32('80092013', 16)
+
+            if ($result -eq $trustNoSignature)
+            {
+                Fail-Verification ("Unsigned file: {0} has no Authenticode signature; signed mode requires a signed candidate." -f $Path)
+            }
+            if ($result -eq $trustRevoked)
+            {
+                Fail-Verification ("Revoked signer certificate: strict Authenticode verification rejected {0} (WinVerifyTrust 0x{1:X8})." -f $Path, $result)
+            }
+            if ($result -eq $trustInvalidTimestamp)
+            {
+                Fail-Verification ("Timestamp verification failed: strict Authenticode verification could not validate the timestamp for {0} (WinVerifyTrust 0x{1:X8})." -f $Path, $result)
+            }
+            if (
+                $result -eq $certRevocationFailure -or
+                $result -eq $cryptNoRevocationCheck -or
+                $result -eq $cryptRevocationOffline
+            )
+            {
+                Fail-Verification ("Certificate chain/revocation unavailable: strict WinVerifyTrust verification of {0} could not establish revocation status (0x{1:X8})." -f $Path, $result)
+            }
+            Fail-Verification ("Certificate chain/revocation or Authenticode trust unavailable or invalid for {0}: WinVerifyTrust 0x{1:X8}; signed mode fails closed." -f $Path, $result)
         }
+
+        Assert-Rfc3161Timestamp $Path
+        try
+        {
+            $signature = Get-AuthenticodeSignature -LiteralPath $Path -ErrorAction Stop
+        }
+        catch
+        {
+            Fail-Verification ("Signer identity unavailable: PowerShell could not extract the Authenticode signature from {0}: {1}" -f $Path, $_.Exception.Message)
+        }
+        if ($null -eq $signature)
+        {
+            Fail-Verification ("Signer identity unavailable: PowerShell returned no Authenticode signature for {0}." -f $Path)
+        }
+
+        $actualSignerSha256 = Get-CertificateSha256Pin $signature.SignerCertificate 'signer certificate' $Path
+        if ($actualSignerSha256 -cne $ApprovedSignerSha256)
+        {
+            Fail-Verification (
+                "Unexpected signer certificate: {0} uses SHA-256 thumbprint {1}; approved {2} is {3}. Subject: {4}; Issuer: {5}." -f
+                $Path,
+                $actualSignerSha256,
+                'VSCTABS_APPROVED_SIGNER_SHA256',
+                $ApprovedSignerSha256,
+                $signature.SignerCertificate.Subject,
+                $signature.SignerCertificate.Issuer
+            )
+        }
+
+        $actualTimestamperSha256 = Get-CertificateSha256Pin $signature.TimeStamperCertificate 'RFC 3161 timestamp certificate' $Path
+        if ($actualTimestamperSha256 -cne $ApprovedTimestamperSha256)
+        {
+            Fail-Verification (
+                "Unexpected RFC 3161 timestamp certificate: {0} uses SHA-256 thumbprint {1}; approved {2} is {3}. Subject: {4}; Issuer: {5}." -f
+                $Path,
+                $actualTimestamperSha256,
+                'VSCTABS_APPROVED_TIMESTAMPER_SHA256',
+                $ApprovedTimestamperSha256,
+                $signature.TimeStamperCertificate.Subject,
+                $signature.TimeStamperCertificate.Issuer
+            )
+        }
+
+        Write-Check (
+            "Approved signer and RFC 3161 timestamp identities verified for {0}: signer {1} (issuer {2}); timestamper {3} (issuer {4})." -f
+            $Path,
+            $actualSignerSha256,
+            $signature.SignerCertificate.Issuer,
+            $actualTimestamperSha256,
+            $signature.TimeStamperCertificate.Issuer
+        )
     }
     else
     {
@@ -558,6 +820,12 @@ try
     if ($verificationMode -ceq 'local' -and [Environment]::GetEnvironmentVariable('GITHUB_ACTIONS') -ieq 'true')
     {
         Fail-Verification 'Local verification mode is unavailable in GitHub Actions. Workflows must use strict release-candidate verification.'
+    }
+    if ($signatureMode -ceq 'signed')
+    {
+        $approvedSignerSha256 = Get-ApprovedCertificatePin 'VSCTABS_APPROVED_SIGNER_SHA256' 'signer certificate'
+        $approvedTimestamperSha256 = Get-ApprovedCertificatePin 'VSCTABS_APPROVED_TIMESTAMPER_SHA256' 'RFC 3161 timestamp certificate'
+        Write-Check 'Signed mode preflight: externally approved signer and RFC 3161 timestamp certificate pins are present and well formed.'
     }
     if ($verificationMode -ceq 'strict')
     {
@@ -759,14 +1027,14 @@ try
     $distManifest = Join-Path $distRoot 'SHA256SUMS.txt'
     Assert-Manifest $distManifest @('VSCTabs.exe') $distRoot
     Assert-PeVersion $distExecutable $expectedFileVersion $informationalVersion
-    Assert-SignatureState $distExecutable $signatureMode
+    Assert-SignatureState $distExecutable 'unsigned' $null $null
     $distHash = Get-Sha256 $distExecutable
     $distPayloadHash = Get-CanonicalPeHash $distExecutable
-    if (($signatureMode -ceq 'unsigned' -and $distHash -cne $buildHash2) -or $distPayloadHash -cne $canonicalBuildHash2)
+    if ($distHash -cne $buildHash2 -or $distPayloadHash -cne $canonicalBuildHash2)
     {
         Fail-Verification ("Stale reviewed executable: dist\VSCTabs.exe raw SHA-256 is {0}, canonical PE payload is {1}, clean build payload is {2}." -f $distHash, $distPayloadHash, $canonicalBuildHash2)
     }
-    Write-Check ("Reviewed dist executable: version {0}, SHA-256 {1}, Authenticode {2}." -f $informationalVersion, $distHash, $signatureMode)
+    Write-Check ("Reviewed unsigned dist executable: version {0}, SHA-256 {1}." -f $informationalVersion, $distHash)
 
     $releaseRoot = Join-Path $artifactRoot 'release'
     if (-not [IO.Directory]::Exists($releaseRoot))
@@ -811,7 +1079,7 @@ try
     Assert-Manifest $releaseManifest @('VSCTabs.exe', $archiveName) $releaseRoot
     $releaseHash = Get-Sha256 $releaseExecutable
     $archiveHash = Get-Sha256 $releaseArchive
-    if ($releaseHash -cne $distHash)
+    if ($signatureMode -ceq 'unsigned' -and $releaseHash -cne $distHash)
     {
         Fail-Verification ("Stale package executable: staged {0} does not match reviewed dist {1}." -f $releaseHash, $distHash)
     }
@@ -821,7 +1089,7 @@ try
         Fail-Verification ("Stale package executable: staged raw SHA-256 is {0}, canonical PE payload is {1}, clean build payload is {2}." -f $releaseHash, $releasePayloadHash, $canonicalBuildHash2)
     }
     Assert-PeVersion $releaseExecutable $expectedFileVersion $informationalVersion
-    Assert-SignatureState $releaseExecutable $signatureMode
+    Assert-SignatureState $releaseExecutable $signatureMode $approvedSignerSha256 $approvedTimestamperSha256
     Write-Check ("Release hashes passed: executable {0}; archive {1}." -f $releaseHash, $archiveHash)
 
     Add-Type -AssemblyName System.IO.Compression.FileSystem

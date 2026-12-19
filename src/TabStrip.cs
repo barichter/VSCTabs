@@ -56,13 +56,14 @@ namespace VSCTabs
 
     internal sealed class TabStrip : Form
     {
-        private readonly ProjectGroup group = new ProjectGroup();
+        private readonly ProjectGroup group;
         private readonly Func<List<IntPtr>> discover;
         private readonly VsCodeLauncher launcher;
         private readonly StartupRegistration startupRegistration;
         private readonly ITraySettingsStore traySettingsStore;
         private readonly Action<Form> showHelp;
         private readonly Action<string> warningObserver;
+        private readonly Func<string, string, bool> confirmStartup;
         private readonly System.Threading.SynchronizationContext commandSynchronizationContext;
         private readonly int commandThreadId;
         private readonly Timer timer = new Timer();
@@ -86,6 +87,12 @@ namespace VSCTabs
             new ToolStripMenuItem("Hide tab strip");
         private readonly ToolStripMenuItem trayStart =
             new ToolStripMenuItem("Start with Windows (in tray)");
+        private readonly ToolStripMenuItem trayRemoveStartup =
+            new ToolStripMenuItem("Remove stale Windows startup entry");
+        private readonly ToolStripMenuItem groupStart =
+            new ToolStripMenuItem("Start with Windows");
+        private readonly ToolStripMenuItem groupRemoveStartup =
+            new ToolStripMenuItem("Remove stale Windows startup entry");
         private readonly ToolStripMenuItem trayHelp =
             new ToolStripMenuItem("Help");
         private readonly ToolStripMenuItem trayExit =
@@ -116,8 +123,15 @@ namespace VSCTabs
         private bool stackWarningShown;
         private bool trayIconEnabled;
         private bool dpiRefreshPending;
+        private bool groupDragFinalizing;
         private string pendingWarning;
+        private StartupRegistrationState startupState = StartupRegistrationState.Missing;
+        private StartupRegistrationState? reportedStartupState;
+        private string reportedStartupPolicyError;
+        private Point groupDragPoint;
+        private ProjectGroup.DragState? groupDragState;
         private uint appliedDpi;
+        private int groupDragGeneration;
         private int locationUpdateVersion;
         private int ticks;
 
@@ -125,6 +139,13 @@ namespace VSCTabs
             : this(discoverWindows, vsCodeLauncher, null,
                 new StartupRegistration(new CurrentUserStartupRegistrationStore(),
                     Application.ExecutablePath), new CurrentUserTraySettingsStore(), null, false) { }
+
+        internal TabStrip(Func<List<IntPtr>> discoverWindows, VsCodeLauncher vsCodeLauncher,
+            ProjectGroup projectGroup)
+            : this(discoverWindows, vsCodeLauncher, null,
+                new StartupRegistration(new CurrentUserStartupRegistrationStore(),
+                    Application.ExecutablePath), new CurrentUserTraySettingsStore(), null,
+                false, projectGroup) { }
 
         internal TabStrip(Func<List<IntPtr>> discoverWindows, VsCodeLauncher vsCodeLauncher,
             Action<Form> helpDialog)
@@ -135,10 +156,30 @@ namespace VSCTabs
         internal TabStrip(Func<List<IntPtr>> discoverWindows, VsCodeLauncher vsCodeLauncher,
             Action<Form> helpDialog, StartupRegistration startup, ITraySettingsStore traySettings,
             Action<string> reportWarning, bool startInTray)
+            : this(discoverWindows, vsCodeLauncher, helpDialog, startup, traySettings,
+                reportWarning, startInTray, new ProjectGroup()) { }
+
+        internal TabStrip(Func<List<IntPtr>> discoverWindows, VsCodeLauncher vsCodeLauncher,
+            Action<Form> helpDialog, StartupRegistration startup, ITraySettingsStore traySettings,
+            Action<string> reportWarning, bool startInTray, Func<string, string, bool> confirm)
+            : this(discoverWindows, vsCodeLauncher, helpDialog, startup, traySettings,
+                reportWarning, startInTray, new ProjectGroup(), confirm) { }
+
+        private TabStrip(Func<List<IntPtr>> discoverWindows, VsCodeLauncher vsCodeLauncher,
+            Action<Form> helpDialog, StartupRegistration startup, ITraySettingsStore traySettings,
+            Action<string> reportWarning, bool startInTray, ProjectGroup projectGroup)
+            : this(discoverWindows, vsCodeLauncher, helpDialog, startup, traySettings,
+                reportWarning, startInTray, projectGroup, null) { }
+
+        private TabStrip(Func<List<IntPtr>> discoverWindows, VsCodeLauncher vsCodeLauncher,
+            Action<Form> helpDialog, StartupRegistration startup, ITraySettingsStore traySettings,
+            Action<string> reportWarning, bool startInTray, ProjectGroup projectGroup,
+            Func<string, string, bool> confirm)
         {
             if (vsCodeLauncher == null) throw new ArgumentNullException("vsCodeLauncher");
             if (startup == null) throw new ArgumentNullException("startup");
             if (traySettings == null) throw new ArgumentNullException("traySettings");
+            if (projectGroup == null) throw new ArgumentNullException("projectGroup");
             System.Threading.SynchronizationContext synchronizationContext =
                 System.Threading.SynchronizationContext.Current;
             if (synchronizationContext == null)
@@ -151,10 +192,16 @@ namespace VSCTabs
             commandThreadId = System.Threading.Thread.CurrentThread.ManagedThreadId;
             discover = discoverWindows;
             launcher = vsCodeLauncher;
+            group = projectGroup;
             showHelp = helpDialog;
             startupRegistration = startup;
             traySettingsStore = traySettings;
             warningObserver = reportWarning;
+            confirmStartup = confirm ?? delegate(string message, string title)
+            {
+                return MessageBox.Show(this, message, title, MessageBoxButtons.YesNo,
+                    MessageBoxIcon.Warning) == DialogResult.Yes;
+            };
             string traySettingError;
             if (!traySettingsStore.TryRead(out trayIconEnabled, out traySettingError))
             {
@@ -260,7 +307,18 @@ namespace VSCTabs
             trayIconSetting.Click += delegate { ToggleTrayIconPreference(); };
             settingsMenu.DropDownItems.Add(trayIconSetting);
             menu.Items.Add(settingsMenu);
+            groupStart.Name = "startWithWindows";
+            groupStart.AccessibleName = groupStart.Text;
+            groupStart.ToolTipText = "Launch VSCTabs at your next Windows sign-in, after sign-out or reboot.";
+            groupStart.Click += delegate { ToggleStartupRegistration(); };
+            groupRemoveStartup.Name = "removeWindowsStartup";
+            groupRemoveStartup.AccessibleName = groupRemoveStartup.Text;
+            groupRemoveStartup.Available = false;
+            groupRemoveStartup.Click += delegate { RemoveStartupRegistration(); };
+            menu.Items.Add(groupStart);
+            menu.Items.Add(groupRemoveStartup);
             menu.Items.Add(new ToolStripSeparator());
+            menu.ShowItemToolTips = true;
             var help = new ToolStripMenuItem("Help - user guide and troubleshooting");
             help.ToolTipText = "Open the built-in VSCTabs end-user guide.";
             help.Click += delegate
@@ -280,6 +338,7 @@ namespace VSCTabs
                 maximize.Enabled = release.Enabled = group.Active != null;
                 RefreshTrayIconPreference();
                 UpdateTrayVisibilityCommands();
+                RefreshStartupStateWithWarnings(false);
             };
             menu.Closed += delegate
             {
@@ -320,6 +379,11 @@ namespace VSCTabs
             trayStart.AccessibleName = trayStart.Text;
             trayStart.ToolTipText = "Start VSCTabs for the current Windows user.";
             trayStart.Click += delegate { ToggleStartupRegistration(); };
+            trayRemoveStartup.AccessibleName = trayRemoveStartup.Text;
+            trayRemoveStartup.ToolTipText =
+                "Delete the existing VSCTabs Run entry without replacing it.";
+            trayRemoveStartup.Available = false;
+            trayRemoveStartup.Click += delegate { RemoveStartupRegistration(); };
             trayHelp.AccessibleName = trayHelp.Text;
             trayHelp.ToolTipText = "Open the built-in VSCTabs end-user guide.";
             trayHelp.Click += delegate { OpenHelp(); };
@@ -330,6 +394,7 @@ namespace VSCTabs
             trayMenu.Items.Add(trayHide);
             trayMenu.Items.Add(new ToolStripSeparator());
             trayMenu.Items.Add(trayStart);
+            trayMenu.Items.Add(trayRemoveStartup);
             trayMenu.Items.Add(new ToolStripSeparator());
             trayMenu.Items.Add(trayHelp);
             trayMenu.Items.Add(new ToolStripSeparator());
@@ -465,7 +530,9 @@ namespace VSCTabs
 
         private void UpdateTrayVisibilityCommands()
         {
-            bool stripVisible = Visible && !stripHiddenByUser;
+            bool stripVisible = !stripHiddenByUser;
+            trayShow.Checked = stripVisible;
+            trayHide.Checked = !stripVisible;
             trayShow.Enabled = trayIconEnabled && !stripVisible;
             trayHide.Enabled = trayIconEnabled && stripVisible;
             releaseAll.Enabled = tray.Visible;
@@ -525,33 +592,73 @@ namespace VSCTabs
 
         private void RefreshStartupState()
         {
-            bool? enabled;
+            RefreshStartupStateWithWarnings(true);
+        }
+
+        private void RefreshStartupStateWithWarnings(bool warn)
+        {
+            StartupRegistrationState state;
             string error;
-            if (!startupRegistration.TryGetEnabled(out enabled, out error))
+            if (!startupRegistration.TryGetState(out state, out error))
             {
                 MarkStartupStateUnavailable();
-                ShowRuntimeWarning(error);
+                if (warn) ShowRuntimeWarning(error);
                 return;
             }
-            if (enabled.HasValue) ApplyStartupState(enabled.Value);
+            ApplyStartupStateWithWarnings(state, warn);
         }
 
         private void ToggleStartupRegistration()
         {
-            bool desired = !trayStart.Checked;
-            bool? enabled;
+            bool desired = startupState != StartupRegistrationState.Current;
+            StartupRegistrationState state;
             string error;
-            if (startupRegistration.TrySetEnabled(desired, out enabled, out error))
+            bool success;
+            if (desired && startupRegistration.GetExecutableTrustError() != null)
             {
-                if (enabled.HasValue) ApplyStartupState(enabled.Value);
+                string hash;
+                if (!startupRegistration.TryGetStartupIdentity(out hash, out error))
+                {
+                    ShowStartupUpdateFailure("Start with Windows is unavailable. " +
+                        startupRegistration.GetExecutableTrustError() + " " + error);
+                    return;
+                }
+                if (!confirmStartup("This VSCTabs copy is unsigned or is in a writable location. " +
+                    "VSCTabs can verify this exact executable every time Windows starts. " +
+                    "If it changes, VSCTabs will not launch it. Enable startup for this copy?",
+                    "Approve VSCTabs startup"))
+                    return;
+                success = startupRegistration.TrySetVerifiedState(true, out state, out error);
+            }
+            else
+                success = startupRegistration.TrySetState(desired, out state, out error);
+            if (success)
+            {
+                ApplyStartupState(state);
                 return;
             }
+            ShowStartupUpdateFailure(error);
+        }
 
-            bool? actual;
-            string readError;
-            if (startupRegistration.TryGetEnabled(out actual, out readError))
+        private void RemoveStartupRegistration()
+        {
+            StartupRegistrationState state;
+            string error;
+            if (startupRegistration.TryRemove(out state, out error))
             {
-                if (actual.HasValue) ApplyStartupState(actual.Value);
+                ApplyStartupState(state);
+                return;
+            }
+            ShowStartupUpdateFailure(error);
+        }
+
+        private void ShowStartupUpdateFailure(string error)
+        {
+            StartupRegistrationState actual;
+            string readError;
+            if (startupRegistration.TryGetState(out actual, out readError))
+            {
+                ApplyStartupStateWithWarnings(actual, false);
             }
             else
             {
@@ -565,20 +672,153 @@ namespace VSCTabs
                 : error);
         }
 
-        private void ApplyStartupState(bool enabled)
+        private void ApplyStartupState(StartupRegistrationState state)
         {
-            trayStart.Checked = enabled;
+            ApplyStartupStateWithWarnings(state, true);
+        }
+
+        private void ApplyStartupStateWithWarnings(StartupRegistrationState state, bool warn)
+        {
+            startupState = state;
+            trayStart.Checked = state == StartupRegistrationState.Current;
             trayStart.Enabled = true;
-            trayStart.ToolTipText = enabled
-                ? "VSCTabs starts with Windows for the current user and opens in the tray."
-                : "VSCTabs does not start automatically for the current Windows user.";
+            trayStart.Text = state == StartupRegistrationState.Stale
+                ? "Start with Windows (in tray) — stale entry"
+                : state == StartupRegistrationState.Invalid
+                    ? "Start with Windows (in tray) — invalid entry"
+                    : state == StartupRegistrationState.Unsafe
+                        ? "Start with Windows (in tray) — unsafe entry"
+                        : "Start with Windows (in tray)";
+            trayStart.AccessibleName = trayStart.Text;
+            trayRemoveStartup.Available = state == StartupRegistrationState.Stale ||
+                state == StartupRegistrationState.Invalid ||
+                state == StartupRegistrationState.Unsafe;
+            trayRemoveStartup.Text = state == StartupRegistrationState.Invalid
+                ? "Remove invalid Windows startup entry"
+                : state == StartupRegistrationState.Unsafe
+                    ? "Remove unsafe Windows startup entry"
+                    : "Remove stale Windows startup entry";
+            trayRemoveStartup.AccessibleName = trayRemoveStartup.Text;
+            trayRemoveStartup.Enabled = true;
+            groupStart.Checked = trayStart.Checked;
+            groupStart.Enabled = true;
+            groupStart.Text = state == StartupRegistrationState.Stale
+                ? "Start with Windows — stale entry"
+                : state == StartupRegistrationState.Invalid
+                    ? "Start with Windows — invalid entry"
+                    : state == StartupRegistrationState.Unsafe
+                        ? "Start with Windows — unsafe entry"
+                        : "Start with Windows";
+            groupStart.AccessibleName = groupStart.Text;
+            groupRemoveStartup.Available = trayRemoveStartup.Available;
+            groupRemoveStartup.Text = trayRemoveStartup.Text;
+            groupRemoveStartup.AccessibleName = groupRemoveStartup.Text;
+            groupRemoveStartup.ToolTipText = trayRemoveStartup.ToolTipText;
+            groupRemoveStartup.Enabled = true;
+
+            if (state == StartupRegistrationState.Current)
+            {
+                trayStart.ToolTipText =
+                    "VSCTabs starts with Windows for the current user and opens in the tray.";
+                groupStart.ToolTipText =
+                    "VSCTabs launches at your next Windows sign-in, after sign-out or reboot.";
+            }
+            else if (state == StartupRegistrationState.Stale)
+            {
+                trayStart.ToolTipText =
+                    "An existing VSCTabs Run entry is stale. Select this item to replace " +
+                    "it, or use Remove stale Windows startup entry.";
+                groupStart.ToolTipText = trayStart.ToolTipText;
+            }
+            else if (state == StartupRegistrationState.Invalid)
+            {
+                trayStart.ToolTipText =
+                    "An existing VSCTabs Run entry is not a readable command. Select this " +
+                    "item to replace it, or remove the invalid entry.";
+                groupStart.ToolTipText = trayStart.ToolTipText;
+            }
+            else if (state == StartupRegistrationState.Unsafe)
+            {
+                trayStart.ToolTipText =
+                    "The existing command matches VSCTabs, but this executable is not " +
+                    "trusted for automatic startup. Remove the entry.";
+                groupStart.ToolTipText = trayStart.ToolTipText;
+            }
+            else
+            {
+                trayStart.ToolTipText =
+                    "VSCTabs does not start automatically for the current Windows user.";
+                groupStart.ToolTipText =
+                    "Launch VSCTabs at your next Windows sign-in, after sign-out or reboot.";
+            }
+
+            if (state == StartupRegistrationState.Stale ||
+                state == StartupRegistrationState.Invalid ||
+                state == StartupRegistrationState.Unsafe)
+            {
+                if (warn && reportedStartupState != state)
+                {
+                    reportedStartupState = state;
+                    ShowRuntimeWarning(state == StartupRegistrationState.Stale
+                        ? "Windows has a stale VSCTabs startup command. Windows may still " +
+                            "run that command. Choose Remove stale Windows startup entry to " +
+                            "delete it safely, or enable Start with Windows to replace it."
+                        : state == StartupRegistrationState.Invalid
+                            ? "The VSCTabs Windows startup entry is not a valid text command. " +
+                            "Choose Remove invalid Windows startup entry to delete it safely, " +
+                            "or enable Start with Windows to replace it."
+                            : "The VSCTabs startup command matches this executable, but it is " +
+                            "not safe for automatic startup. Remove the unsafe entry.");
+                }
+            }
+            else
+            {
+                reportedStartupState = null;
+            }
+
+            string policyError = startupRegistration.GetExecutableTrustError();
+            if (policyError != null)
+            {
+                string hash, identityError;
+                bool canApprove = startupRegistration.TryGetStartupIdentity(out hash, out identityError);
+                trayStart.Enabled = canApprove;
+                trayStart.ToolTipText = canApprove
+                    ? state == StartupRegistrationState.Current
+                        ? "VSCTabs verifies this approved copy before launching at Windows sign-in."
+                        : "Approve this exact copy for startup. VSCTabs verifies it before launching."
+                    : "Automatic startup is unavailable. " + policyError +
+                        " Use a signed VSCTabs build in a protected local installation.";
+                groupStart.ToolTipText = trayStart.ToolTipText;
+                if (state == StartupRegistrationState.Missing && !canApprove)
+                {
+                    groupStart.Text = "Start with Windows — unavailable";
+                    groupStart.AccessibleName = groupStart.Text;
+                }
+                if (warn && !canApprove && !String.Equals(reportedStartupPolicyError, policyError,
+                    StringComparison.Ordinal))
+                {
+                    reportedStartupPolicyError = policyError;
+                    ShowRuntimeWarning("Start with Windows is unavailable for this " +
+                        "VSCTabs executable. " + policyError);
+                }
+            }
+            else
+            {
+                reportedStartupPolicyError = null;
+            }
         }
 
         private void MarkStartupStateUnavailable()
         {
             trayStart.Enabled = false;
+            trayRemoveStartup.Enabled = false;
+            trayRemoveStartup.Available = false;
             trayStart.ToolTipText =
                 "The startup setting could not be read. Reopen this menu to retry.";
+            groupStart.Enabled = false;
+            groupStart.ToolTipText = trayStart.ToolTipText;
+            groupRemoveStartup.Enabled = false;
+            groupRemoveStartup.Available = false;
         }
 
         private void OpenHelp()
@@ -590,7 +830,9 @@ namespace VSCTabs
         private void WindowLocationChanged(IntPtr window)
         {
             if (closing || !IsHandleCreated || group.Active == null ||
+                IsGroupDragInProgress() ||
                 window != group.Active.Window && window != Native.GetForegroundWindow()) return;
+            int dragGeneration = groupDragGeneration;
             locationUpdateVersion++;
             if (locationUpdatePending) return;
             locationUpdatePending = true;
@@ -602,8 +844,10 @@ namespace VSCTabs
                     do
                     {
                         version = locationUpdateVersion;
-                        if (!closing) UpdateGroup(false);
-                    } while (!closing && version != locationUpdateVersion);
+                        if (!closing && dragGeneration == groupDragGeneration)
+                            UpdateGroup(false);
+                    } while (!closing && dragGeneration == groupDragGeneration &&
+                        version != locationUpdateVersion);
                     locationUpdatePending = false;
                 }));
             }
@@ -634,24 +878,44 @@ namespace VSCTabs
         private void BeginGroupDrag(Control source, MouseEventArgs e, bool eligibleSurface)
         {
             Point point = Cursor.Position;
-            if (!groupDrag.Begin(e.Button == MouseButtons.Left, eligibleSurface, point,
-                new Point(point.X - Left, point.Y - Top))) return;
-            dragCapture = source;
+            if (!BeginGroupDragAt(source, e.Button == MouseButtons.Left, eligibleSurface, point))
+                return;
             source.Capture = true;
+        }
+
+        private bool BeginGroupDragAt(Control source, bool primaryButton, bool eligibleSurface,
+            Point point)
+        {
+            if (!groupDrag.Begin(primaryButton, eligibleSurface, point,
+                new Point(point.X - Left, point.Y - Top))) return false;
+            groupDragPoint = point;
+            groupDragState = group.Active == null ? (ProjectGroup.DragState?)null : group.CaptureDragState();
+            groupDragGeneration++;
+            dragCapture = source;
+            return true;
         }
 
         private void MoveGroupDrag()
         {
             if (dragCapture == null || !dragCapture.Capture) return;
-            Point point = Cursor.Position;
+            MoveGroupDragAt(Cursor.Position);
+        }
+
+        private void MoveGroupDragAt(Point point)
+        {
+            if (!groupDrag.PointerPending) return;
+            groupDragPoint = point;
             if (!groupDrag.Move(point)) return;
-            if (group.Active == null)
-                Location = new Point(point.X - groupDrag.Offset.X, point.Y - groupDrag.Offset.Y);
-            else
+            uint dpi = Native.GetDpiForPoint(point);
+            if (group.Active != null)
             {
-                group.DragTo(point, groupDrag.Offset);
-                PositionStrip();
+                int height = ProjectGroup.StripHeightForDpi(dpi);
+                group.PreviewDragTo(point, groupDrag.Offset, height);
+                Location = new Point(group.Body.X, group.Body.Y - height);
             }
+            else
+                Location = new Point(point.X - groupDrag.Offset.X, point.Y - groupDrag.Offset.Y);
+            if (dpi != appliedDpi) PositionStripAtDpi(dpi);
         }
 
         private void EndGroupDrag(bool restoreFocus)
@@ -661,18 +925,66 @@ namespace VSCTabs
 
         private void EndGroupDrag(bool restoreFocus, bool releaseCapture)
         {
-            bool hadPointer = groupDrag.End();
+            EndGroupDragAt(Cursor.Position, restoreFocus, releaseCapture);
+        }
+
+        private void EndGroupDragAt(Point point, bool restoreFocus, bool releaseCapture)
+        {
+            bool hadPointer = groupDrag.PointerPending;
+            bool moved = groupDrag.Dragging;
+            Point offset = groupDrag.Offset;
+            if (hadPointer) groupDragPoint = point;
+            groupDragFinalizing = moved;
+            groupDragGeneration++;
+            groupDrag.End();
+            groupDragState = null;
             Control source = dragCapture;
             dragCapture = null;
-            if (releaseCapture && source != null && source.Capture) source.Capture = false;
+            try
+            {
+                if (releaseCapture && source != null && source.Capture) source.Capture = false;
+                if (moved)
+                {
+                    if (group.Active == null)
+                        Location = new Point(point.X - offset.X, point.Y - offset.Y);
+                    else
+                        group.DragTo(point, offset, Height);
+                }
+            }
+            finally
+            {
+                groupDragFinalizing = false;
+                groupDragGeneration++;
+            }
+            if (moved && group.Active != null) PositionStrip();
+            else if (moved)
+                PositionStripAtDpiAndWork(Native.GetDpiForPoint(point), Screen.FromPoint(point).WorkingArea);
             if (restoreFocus && hadPointer) RestoreProjectFocusIfOwned();
         }
 
         private void CancelLostCapture(Control source)
         {
             if (source.Capture || dragCapture != source) return;
-            groupDrag.Cancel();
+            CancelGroupDrag();
+        }
+
+        private void CancelGroupDrag()
+        {
+            bool hadPointer = groupDrag.PointerPending;
+            Control source = dragCapture;
             dragCapture = null;
+            groupDrag.Cancel();
+            groupDragGeneration++;
+            if (source != null && source.Capture) source.Capture = false;
+            if (groupDragState.HasValue)
+                group.CancelDrag(groupDragState.Value);
+            groupDragState = null;
+            if (hadPointer) PositionStrip();
+        }
+
+        private bool IsGroupDragInProgress()
+        {
+            return groupDrag.PointerPending || dragCapture != null || groupDragFinalizing;
         }
 
         private bool IsBlankStrip(Point location)
@@ -982,7 +1294,7 @@ namespace VSCTabs
         private void UpdateGroup(bool scan)
         {
             if (closing || menu.Visible || trayMenu.Visible || tabMenu.Visible || launchMenu.Visible ||
-                tabs.OverflowButton.DropDown.Visible || groupDrag.Dragging ||
+                tabs.OverflowButton.DropDown.Visible || IsGroupDragInProgress() ||
                 tabDrag.PointerPending) return;
             if (scan || group.Active != null && !group.Active.Alive) group.Scan(discover());
             else group.FollowForeground();
@@ -1140,7 +1452,8 @@ namespace VSCTabs
         private uint GetLayoutDpi()
         {
             uint dpi = 0;
-            if (group.Active != null) dpi = Native.GetDpiForWindow(group.Active.Window);
+            if (groupDrag.Dragging || groupDragFinalizing) dpi = Native.GetDpiForPoint(groupDragPoint);
+            else if (group.Active != null) dpi = Native.GetDpiForWindow(group.Active.Window);
             else if (IsHandleCreated) dpi = Native.GetDpiForWindow(Handle);
             return Math.Max(96u, dpi);
         }
@@ -1152,9 +1465,8 @@ namespace VSCTabs
             if ((changed || forceFontRefresh) && appliedDpi != 0)
             {
                 if (tabDrag.PointerPending) CancelTabDrag();
-                if (groupDrag.PointerPending) EndGroupDrag(false);
             }
-            groupDrag.SetThreshold(layout.DragThreshold);
+            if (!groupDrag.PointerPending) groupDrag.SetThreshold(layout.DragThreshold);
             tabDrag.SetThreshold(layout.DragThreshold);
             if (forceFontRefresh || changed)
             {
@@ -1198,6 +1510,11 @@ namespace VSCTabs
 
         private void PositionStripAtDpi(uint dpi)
         {
+            PositionStripAtDpiAndWork(dpi, null);
+        }
+
+        private void PositionStripAtDpiAndWork(uint dpi, Rectangle? idleWorkingArea)
+        {
             TabStripLayout layout = ApplyStripLayout(dpi, false);
             if (stripHiddenByUser)
             {
@@ -1209,9 +1526,25 @@ namespace VSCTabs
             grip.Width = h;
             menuButton.Width = h + layout.MenuButtonExtraWidth;
             menuButton.Height = h;
+            if (IsGroupDragInProgress())
+            {
+                Point location = Location;
+                if (groupDrag.Dragging)
+                    location = active == null || group.Body.Width < 1
+                        ? new Point(groupDragPoint.X - groupDrag.Offset.X,
+                            groupDragPoint.Y - groupDrag.Offset.Y)
+                        : new Point(group.Body.X, group.Body.Y - h);
+                int width = active == null || group.Body.Width < 1 ? Width : group.Body.Width;
+                var draggedDesired = new Rectangle(location.X, location.Y, width, h);
+                if (Bounds != draggedDesired) Bounds = draggedDesired;
+                if (grip.Height != h) grip.Height = h;
+                if (tabs.Height != h) tabs.Height = h;
+                if (!Visible) Show();
+                return;
+            }
             if (active == null)
             {
-                Rectangle work = Screen.FromControl(this).WorkingArea;
+                Rectangle work = idleWorkingArea ?? Screen.FromControl(this).WorkingArea;
                 int width = Math.Min(layout.StripWidth, work.Width);
                 var idleDesired = new Rectangle(
                     Math.Max(work.Left, Math.Min(Left, work.Right - width)),

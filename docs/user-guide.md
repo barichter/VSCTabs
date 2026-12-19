@@ -5,12 +5,11 @@ strip. Each tab represents a live VS Code window, so selecting it brings that
 project's editor, Explorer, terminal, and chat into view without merging or
 changing the project.
 
-This guide documents the current source. The download section below targets the
-frozen `v0.2.10` package, which predates the tray and optional Windows startup
-controls documented here. Build the current source to exercise those unreleased
-changes. If a versioned release and its download links are unavailable, do not
-substitute unverified third-party files; build from reviewed source as described
-in [README.md](../README.md).
+This guide documents the current source. No GitHub Release is currently
+published; the frozen `v0.2.10` tag exists, but its download assets are not
+available. Build from reviewed source as described in [README.md](../README.md).
+Do not substitute unverified third-party files. The historical package predates
+the tray and optional Windows startup controls documented here.
 
 ## Before you start
 
@@ -21,14 +20,13 @@ in [README.md](../README.md).
 
 Eligible windows normally appear in the strip within about one second.
 
-## Download, verify, and start
+## Download availability and verification
 
-From the versioned release page, download
-[CodeWindowTabs-v0.2.10-windows.zip](https://github.com/barichter/VSCTabs/releases/download/v0.2.10/CodeWindowTabs-v0.2.10-windows.zip)
-and
-[SHA256SUMS.txt](https://github.com/barichter/VSCTabs/releases/download/v0.2.10/SHA256SUMS.txt)
-from the same release. Place them in one folder, then verify the ZIP in
-PowerShell:
+Check the [GitHub Releases page](https://github.com/barichter/VSCTabs/releases).
+When a versioned release is published, download its ZIP and `SHA256SUMS.txt`
+from that same release. For the historical `v0.2.10` package, the ZIP name is
+`CodeWindowTabs-v0.2.10-windows.zip`. Place both files in one folder, then
+verify the ZIP in PowerShell:
 
 ```powershell
 $asset = 'CodeWindowTabs-v0.2.10-windows.zip'
@@ -72,8 +70,8 @@ downloaded files is not acceptable.
 | Bring released projects back | Open the three-dot menu and choose **Include released windows again**. |
 | Enable tray access | Open the three-dot menu, choose **Settings**, and turn on **Show tray icon**. The option is off on first launch. |
 | Hide the strip | Right-click the tray icon and choose **Hide tab strip**. Managed windows remain grouped. |
-| Show the strip | Double-click the tray icon, or choose **Show tab strip** from its menu. |
-| Start at Windows sign-in | Choose **Start with Windows (in tray)** from the tray menu. The setting is opt-in and off by default. |
+| Show the strip | On by default for normal launches. Double-click the tray icon, or choose **Show tab strip** from its menu to restore it after hiding. |
+| Start at Windows sign-in | Choose **Start with Windows** from the three-dot menu, or **Start with Windows (in tray)** from the tray menu. It is opt-in and off by default; it launches at the next sign-in after sign-out or reboot. |
 | Exit the utility | Right-click the tray icon and choose **Exit and release all windows**. |
 | Open Help | Choose Help from the tray menu or **Help - user guide and troubleshooting** from the three-dot menu. The resizable built-in popup does not block tab switching. |
 
@@ -81,9 +79,12 @@ The three-dot button contains group actions. Right-clicking a tab contains actio
 for that project.
 
 When the active window moves between monitors, VSCTabs updates the strip to that
-monitor's DPI and fits group geometry inside the current Windows working area.
-An in-progress tab drag is canceled if DPI changes during the gesture so it
-cannot commit an old order or retain stale mouse coordinates.
+monitor's DPI. Normal windows can overlap adjacent monitors and stay there after
+you release the mouse; they are not snapped to the monitor under the pointer.
+The strip and active window move together throughout the drag. Maximize still
+uses one monitor. An in-progress tab reorder is canceled if DPI changes during
+the gesture so it cannot commit an old order or retain stale mouse coordinates;
+a group drag continues.
 
 Help opens with **Close** focused. Press **Tab** to move between the guide and
 **Close**. You can scroll, select, and copy guide text with the usual Windows
@@ -100,7 +101,8 @@ Right-click the VSCTabs notification-area icon for a dedicated tray menu
 with **Show tab strip**, **Hide tab strip**, **Start with Windows (in tray)**,
 **Help**, and **Exit and release all windows**. The right-click tray menu
 identifies the current VSCTabs version. Double-clicking the icon also restores
-the strip.
+the strip. **Show tab strip** is checked by default for normal launches; the
+check mark shows the current visibility choice.
 
 Hiding is useful when you want the strip out of the way and prefer a cleaner,
 uninterrupted VS Code view. It is not the same as exiting: managed group state is
@@ -128,13 +130,23 @@ user. The value contains only the quoted current executable path and an internal
 tray-start switch. This setting does not use an installer, Task Scheduler,
 service, elevation, machine-wide registry key, network access, or another
 application's startup entry.
+The three-dot menu exposes the same setting as **Start with Windows**, even when
+**Show tray icon** is off. It launches at your next Windows sign-in after sign-out
+or reboot, not before login. The tray icon is optional; when it is off, the
+startup launch shows the tab strip normally.
 
 An existing Run entry under the legacy `Code Window Tabs` name is recognized for
 compatibility. The setting is shown as enabled only when the command is VSCTabs'
 exact current executable path plus `--tray`. A moved, edited, or tray-less command
-is therefore stale rather than a valid **Start with Windows (in tray)** state.
-Enabling the setting replaces it with the current command; disabling removes
-both names.
+is therefore shown separately as stale, not as disabled. A non-text entry is
+shown as invalid. For either condition VSCTabs warns that Windows can still have
+an existing entry and adds **Remove stale Windows startup entry** or
+**Remove invalid Windows startup entry** to the tray menu. That action deletes
+the current-user VSCTabs and legacy Run values without first writing a
+replacement. Selecting **Start with Windows (in tray)** instead replaces the
+old value with the current command. Unchecking an already-current setting
+removes both names. The three-dot menu also offers removal for stale, invalid, or
+unsafe entries, so tray access is not required to repair startup.
 
 When Windows launches that entry, VSCTabs runs normally with its strip
 hidden and its notification-area icon visible. This is ordinary optional startup,
@@ -144,10 +156,19 @@ startup alone does not change the icon preference. If you later disable the tray
 preference, the same startup entry launches VSCTabs with the strip visible instead
 of trapping it in a hidden state. To disable startup, reopen the tray menu and uncheck
 **Start with Windows (in tray)**. If the executable moved, the old command is
-shown as off; select the setting once to replace it with the new path, then
-uncheck it again if automatic startup should remain disabled. Read or
-write failures are reported, and a failed operation does not mark the setting as
-successfully changed.
+shown as stale; use the removal action if automatic startup should remain
+disabled, or select the main setting to replace it with the new path. Read or
+write failures are reported, and a failed operation does not mark the setting
+as successfully changed.
+
+Signed copies in protected fixed-local, non-reparse locations can enable this
+feature directly. For an unsigned or user-writable copy on a fixed local,
+non-reparse path, choose **Start with Windows** and confirm that you want to
+approve that exact copy. VSCTabs records its SHA-256 identity and uses Windows
+PowerShell to verify it before launching at sign-in. If the executable changes
+or cannot be verified, it is not launched; open VSCTabs and choose the startup
+setting again to approve the new copy. An older exact command without this
+verification is shown as unsafe and can be removed or replaced.
 
 ## Opening Visual Studio Code
 
@@ -160,11 +181,23 @@ locations. Each edition offers:
 
 Choose **Choose custom VS Code executable...** for a portable or nonstandard
 installation. Only an existing, accessible Windows `.exe` is accepted. Selected
-custom executable paths are stored in the current user's
-`HKCU\Software\VSCTabs` registry key.
+custom executable paths and SHA-256 file identities are stored in the current
+user's `HKCU\Software\VSCTabs` registry key. Immediately before each custom
+launch, VSCTabs hashes the file again. If the file was replaced or cannot be
+verified, VSCTabs does not launch it and asks you to choose the executable
+again. Reselecting updates both the path and its approved identity. The
+executable must also be on a fixed local drive. VSCTabs rejects UNC/network
+paths, reparse-point paths or ancestors, and locations whose file or directory
+ACLs let an unprivileged account replace or modify the executable. This path
+check closes the replacement window left between hashing and starting a process;
+portable executables kept in writable user folders are therefore expected to be
+unavailable until placed in a protected local installation directory.
 
 VSCTabs also reads `HKCU\Software\CodeWindowTabs` as a legacy fallback. Saving a
-custom executable change under VSCTabs removes the legacy value.
+custom executable change under VSCTabs removes the legacy value. Older path-only
+settings are still displayed for compatibility, but are not silently trusted:
+they remain blocked until you select that executable again. Automatically
+detected Stable and Insiders installations are not custom identity-bound.
 
 The executable is handed directly to Windows for launching. If that VS Code
 edition is already running, VS Code may reuse its existing process.
@@ -187,12 +220,13 @@ telemetry, or use the network.
 
 VSCTabs reads current-user process and top-level window state in memory
 to identify eligible VS Code windows. It does not transmit window or project
-data. If you choose a custom VS Code executable, only that executable's path is
-saved in the current-user registry key described above. Project files and
+data. If you choose a custom VS Code executable, VSCTabs saves only that
+executable's path and SHA-256 identity in the current-user registry key described
+above. Project files and
 folder contents are not stored by VSCTabs. If you opt into Windows
-startup, the current user's Run value stores only the quoted VSCTabs
-executable command line described above; nothing is written for startup by
-default.
+startup, the current user's Run value stores either the quoted VSCTabs
+executable command line or a local Windows PowerShell verifier containing its
+approved SHA-256; nothing is written for startup by default.
 
 ## Closing and recovery
 
@@ -229,8 +263,9 @@ top-level windows in supported locations are guaranteed to be discovered.
 
 - Activate the affected VS Code window once.
 - Move it slightly, then retry.
-- If this happened while moving between displays, finish the drag and retry the
-  action; VSCTabs cancels mouse capture when the monitor DPI changes.
+- If a tab reorder was canceled while moving between displays with different
+  scaling, finish the move and start the reorder again. Dragging the group is
+  not canceled when the monitor DPI changes.
 - Check unusual display scaling, monitor arrangements, remote-desktop
   restrictions, or a window owned by another Windows session.
 - Release the tab if that window needs to be managed independently.
@@ -238,8 +273,11 @@ top-level windows in supported locations are guaranteed to be discovered.
 ### A launch action fails
 
 - Confirm the selected executable still exists and can be opened.
-- For a moved custom or portable build, choose **Choose custom VS Code
-  executable...** again.
+- Move custom executables out of network, reparse-mediated, removable, or
+  user-writable locations into a protected local installation directory.
+- If a custom or portable build was replaced, moved, or came from an older
+  path-only setting, choose **Choose custom VS Code executable...** again to
+  approve its current file identity.
 - Use a detected Stable or Insiders entry to confirm VS Code itself can launch.
 
 ### Help does not open

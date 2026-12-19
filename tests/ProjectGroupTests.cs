@@ -236,6 +236,30 @@ namespace VSCTabs
                 oversize, rightMonitor, true, 54);
             Assert(maximized == Rectangle.FromLTRB(1920, -66, 3840, 1080),
                 "Maximized group geometry did not reserve exactly the target DPI strip height.");
+
+            Rectangle left = new Rectangle(-1920, 0, 1920, 1080);
+            Rectangle right = new Rectangle(0, 0, 1920, 1080);
+            Rectangle desktop = ProjectGroup.DesktopWorkingArea(new[] { left, right });
+            Rectangle overlap = new Rectangle(-220, 80, 500, 350);
+            Assert(ProjectGroup.FitToWorkingArea(overlap, desktop, false, 36) == overlap &&
+                IntersectionArea(overlap, left) > 0 && IntersectionArea(overlap, right) > 0,
+                "Normal group geometry snapped at an adjacent negative-coordinate monitor boundary.");
+            Rectangle stacked = new Rectangle(-960, 1080, 1920, 1080);
+            Rectangle stackedDesktop = ProjectGroup.DesktopWorkingArea(new[] { left, right, stacked });
+            Rectangle verticalOverlap = new Rectangle(-200, 950, 500, 350);
+            Assert(ProjectGroup.FitToWorkingArea(verticalOverlap, stackedDesktop, false, 36) ==
+                verticalOverlap && IntersectionArea(verticalOverlap, left) > 0 &&
+                IntersectionArea(verticalOverlap, stacked) > 0,
+                "Normal group geometry snapped at a vertically adjacent monitor boundary.");
+            Rectangle outerEdge = new Rectangle(1700, 80, 500, 350);
+            Assert(ProjectGroup.FitToWorkingArea(outerEdge, desktop, false, 36).Right == desktop.Right,
+                "Normal group geometry no longer stops at the outside of the desktop.");
+        }
+
+        private static int IntersectionArea(Rectangle first, Rectangle second)
+        {
+            Rectangle overlap = Rectangle.Intersect(first, second);
+            return overlap.IsEmpty ? 0 : overlap.Width * overlap.Height;
         }
 
         private static bool BoundsEqual(Rectangle first, Rectangle second, int tolerance)

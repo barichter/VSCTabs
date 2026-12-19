@@ -1,9 +1,12 @@
 using Microsoft.Win32;
 using System;
 using System.Collections.Generic;
+using System.ComponentModel;
 using System.Diagnostics;
 using System.IO;
 using System.Linq;
+using System.Security;
+using System.Security.Cryptography;
 using System.Text;
 
 namespace VSCTabs
@@ -29,54 +32,148 @@ namespace VSCTabs
         }
     }
 
+    internal sealed class VsCodeExecutableSetting
+    {
+        internal readonly string Path;
+        internal readonly string Sha256;
+
+        internal VsCodeExecutableSetting(string path, string sha256)
+        {
+            Path = path;
+            Sha256 = sha256;
+        }
+    }
+
     internal interface IVsCodeExecutableStore
     {
         string[] Load();
         void Save(string[] paths);
     }
 
-    internal sealed class CurrentUserVsCodeExecutableStore : IVsCodeExecutableStore
+    internal interface IVsCodeExecutableIdentityStore
+    {
+        VsCodeExecutableSetting[] LoadWithIdentities();
+        void SaveWithIdentities(VsCodeExecutableSetting[] settings);
+    }
+
+    internal sealed class CurrentUserVsCodeExecutableStore :
+        IVsCodeExecutableStore, IVsCodeExecutableIdentityStore
     {
         private const string KeyPath = @"Software\VSCTabs";
         private const string LegacyKeyPath = @"Software\CodeWindowTabs";
         private const string ValueName = "CustomVsCodeExecutables";
+        private const string IdentityValueName = "CustomVsCodeExecutableIdentities";
+        private readonly string keyPath;
+        private readonly string legacyKeyPath;
+
+        internal CurrentUserVsCodeExecutableStore()
+            : this(KeyPath, LegacyKeyPath) { }
+
+        internal CurrentUserVsCodeExecutableStore(string registryKeyPath,
+            string legacyRegistryKeyPath)
+        {
+            if (String.IsNullOrWhiteSpace(registryKeyPath))
+                throw new ArgumentException("A registry key path is required.",
+                    "registryKeyPath");
+            if (String.IsNullOrWhiteSpace(legacyRegistryKeyPath))
+                throw new ArgumentException("A legacy registry key path is required.",
+                    "legacyRegistryKeyPath");
+            keyPath = registryKeyPath;
+            legacyKeyPath = legacyRegistryKeyPath;
+        }
 
         public string[] Load()
         {
-            object value = ReadValue(KeyPath);
-            if (value == null) value = ReadValue(LegacyKeyPath);
+            return LoadWithIdentities().Select(setting => setting.Path).ToArray();
+        }
+
+        public VsCodeExecutableSetting[] LoadWithIdentities()
+        {
+            string selectedKeyPath = keyPath;
+            object pathValue = ReadValue(selectedKeyPath, ValueName);
+            if (pathValue == null)
+            {
+                selectedKeyPath = legacyKeyPath;
+                pathValue = ReadValue(selectedKeyPath, ValueName);
+            }
+            string[] paths = ToStrings(pathValue);
+            if (paths.Length == 0) return new VsCodeExecutableSetting[0];
+
+            var identities = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+            foreach (string encoded in ToStrings(ReadValue(selectedKeyPath,
+                IdentityValueName)))
+            {
+                int separator = String.IsNullOrEmpty(encoded) ? -1 : encoded.LastIndexOf('\t');
+                if (separator <= 0 || separator == encoded.Length - 1) continue;
+                string path = encoded.Substring(0, separator);
+                string identity = encoded.Substring(separator + 1);
+                if (VsCodeLauncher.IsValidSha256(identity)) identities[path] = identity;
+            }
+
+            return paths.Select(delegate(string path)
+            {
+                string identity;
+                identities.TryGetValue(path, out identity);
+                return new VsCodeExecutableSetting(path, identity);
+            }).ToArray();
+        }
+
+        private static object ReadValue(string keyPath, string valueName)
+        {
+            using (RegistryKey key = Registry.CurrentUser.OpenSubKey(keyPath, false))
+            {
+                return key == null ? null : key.GetValue(valueName);
+            }
+        }
+
+        private static string[] ToStrings(object value)
+        {
             var values = value as string[];
             if (values != null) return values;
             var single = value as string;
             return single == null ? new string[0] : new[] { single };
         }
 
-        private static object ReadValue(string keyPath)
-        {
-            using (RegistryKey key = Registry.CurrentUser.OpenSubKey(keyPath, false))
-            {
-                return key == null ? null : key.GetValue(ValueName);
-            }
-        }
-
         public void Save(string[] paths)
         {
             if (paths == null) throw new ArgumentNullException("paths");
-            if (paths.Length == 0)
-            {
-                DeleteValue(KeyPath);
-                DeleteValue(LegacyKeyPath);
-                return;
-            }
-            using (RegistryKey key = Registry.CurrentUser.CreateSubKey(KeyPath))
-                key.SetValue(ValueName, paths, RegistryValueKind.MultiString);
-            DeleteValue(LegacyKeyPath);
+            SaveWithIdentities(paths.Select(path =>
+                new VsCodeExecutableSetting(path, null)).ToArray());
         }
 
-        private static void DeleteValue(string keyPath)
+        public void SaveWithIdentities(VsCodeExecutableSetting[] settings)
+        {
+            if (settings == null) throw new ArgumentNullException("settings");
+            if (settings.Length == 0)
+            {
+                DeleteValue(keyPath, ValueName);
+                DeleteValue(keyPath, IdentityValueName);
+                DeleteValue(legacyKeyPath, ValueName);
+                DeleteValue(legacyKeyPath, IdentityValueName);
+                return;
+            }
+
+            string[] paths = settings.Select(setting => setting.Path).ToArray();
+            string[] identities = settings
+                .Where(setting => VsCodeLauncher.IsValidSha256(setting.Sha256))
+                .Select(setting => setting.Path + "\t" + setting.Sha256)
+                .ToArray();
+            using (RegistryKey key = Registry.CurrentUser.CreateSubKey(keyPath))
+            {
+                key.SetValue(ValueName, paths, RegistryValueKind.MultiString);
+                if (identities.Length == 0)
+                    key.DeleteValue(IdentityValueName, false);
+                else
+                    key.SetValue(IdentityValueName, identities, RegistryValueKind.MultiString);
+            }
+            DeleteValue(legacyKeyPath, ValueName);
+            DeleteValue(legacyKeyPath, IdentityValueName);
+        }
+
+        private static void DeleteValue(string keyPath, string valueName)
         {
             using (RegistryKey key = Registry.CurrentUser.OpenSubKey(keyPath, true))
-                if (key != null) key.DeleteValue(ValueName, false);
+                if (key != null) key.DeleteValue(valueName, false);
         }
     }
 
@@ -86,8 +183,11 @@ namespace VSCTabs
         private readonly Func<string, bool> fileExists;
         private readonly Func<string, bool> directoryExists;
         private readonly Func<ProcessStartInfo, bool> startProcess;
+        private readonly Func<string, string> readExecutableIdentity;
+        private readonly Func<string, string> getExecutablePathError;
         private readonly string[] installRoots;
-        private readonly List<string> customPaths = new List<string>();
+        private readonly List<VsCodeExecutableSetting> customExecutables =
+            new List<VsCodeExecutableSetting>();
         private string configurationWarning;
         private string lastReportedWarning;
         internal Action<string> Warning { get; set; }
@@ -99,17 +199,48 @@ namespace VSCTabs
             string localApplicationData,
             string programFiles,
             string programFilesX86)
+            : this(store, fileExists, directoryExists, startProcess,
+                localApplicationData, programFiles, programFilesX86,
+                ComputeExecutableIdentity) { }
+
+        internal VsCodeLauncher(IVsCodeExecutableStore store,
+            Func<string, bool> fileExists,
+            Func<string, bool> directoryExists,
+            Func<ProcessStartInfo, bool> startProcess,
+            string localApplicationData,
+            string programFiles,
+            string programFilesX86,
+            Func<string, string> executableIdentityReader)
+            : this(store, fileExists, directoryExists, startProcess,
+                localApplicationData, programFiles, programFilesX86,
+                executableIdentityReader, ExecutableTrust.GetCustomExecutablePathError) { }
+
+        internal VsCodeLauncher(IVsCodeExecutableStore store,
+            Func<string, bool> fileExists,
+            Func<string, bool> directoryExists,
+            Func<ProcessStartInfo, bool> startProcess,
+            string localApplicationData,
+            string programFiles,
+            string programFilesX86,
+            Func<string, string> executableIdentityReader,
+            Func<string, string> executablePathTrustError)
         {
             if (store == null) throw new ArgumentNullException("store");
             if (fileExists == null) throw new ArgumentNullException("fileExists");
             if (directoryExists == null) throw new ArgumentNullException("directoryExists");
             if (startProcess == null) throw new ArgumentNullException("startProcess");
+            if (executableIdentityReader == null)
+                throw new ArgumentNullException("executableIdentityReader");
+            if (executablePathTrustError == null)
+                throw new ArgumentNullException("executablePathTrustError");
             this.store = store;
             this.fileExists = fileExists;
             this.directoryExists = directoryExists;
             this.startProcess = startProcess;
+            readExecutableIdentity = executableIdentityReader;
+            getExecutablePathError = executablePathTrustError;
             installRoots = BuildInstallRoots(localApplicationData, programFiles, programFilesX86);
-            LoadCustomPaths();
+            LoadCustomExecutables();
         }
 
         internal static VsCodeLauncher CreateDefault()
@@ -134,18 +265,25 @@ namespace VSCTabs
                 "Visual Studio Code Insiders",
                 Path.Combine("Microsoft VS Code Insiders", "Code - Insiders.exe"));
 
-            var retained = new List<string>();
+            var retained = new List<VsCodeExecutableSetting>();
             bool changed = false;
-            foreach (string path in customPaths)
+            foreach (VsCodeExecutableSetting setting in customExecutables)
             {
                 string normalized;
-                if (!TryNormalizeExecutable(path, out normalized) || knownPaths.Contains(normalized))
+                if (!TryNormalizeExecutable(setting.Path, out normalized) ||
+                    knownPaths.Contains(normalized))
                 {
                     changed = true;
                     continue;
                 }
                 knownPaths.Add(normalized);
-                retained.Add(normalized);
+                var retainedSetting = String.Equals(setting.Path, normalized,
+                    StringComparison.OrdinalIgnoreCase)
+                    ? setting
+                    : new VsCodeExecutableSetting(normalized, setting.Sha256);
+                if (!String.Equals(setting.Path, normalized, StringComparison.Ordinal))
+                    changed = true;
+                retained.Add(retainedSetting);
                 string name = Path.GetFileNameWithoutExtension(normalized);
                 result.Add(new VsCodeEdition(VsCodeEditionKind.Custom,
                     String.IsNullOrEmpty(name) ? "Custom VS Code" : "Custom VS Code - " + name,
@@ -153,25 +291,49 @@ namespace VSCTabs
             }
             if (changed)
             {
-                customPaths.Clear();
-                customPaths.AddRange(retained);
+                VsCodeExecutableSetting[] previous = customExecutables.ToArray();
+                customExecutables.Clear();
+                customExecutables.AddRange(retained);
                 try
                 {
-                    store.Save(customPaths.ToArray());
+                    SaveCustomExecutables();
                 }
-                catch (Exception)
+                catch (IOException)
                 {
+                    RestoreCustomExecutables(previous);
+                    configurationWarning =
+                        "VSCTabs could not remove unavailable custom VS Code paths from your settings.";
+                }
+                catch (UnauthorizedAccessException)
+                {
+                    RestoreCustomExecutables(previous);
+                    configurationWarning =
+                        "VSCTabs could not remove unavailable custom VS Code paths from your settings.";
+                }
+                catch (SecurityException)
+                {
+                    RestoreCustomExecutables(previous);
+                    configurationWarning =
+                        "VSCTabs could not remove unavailable custom VS Code paths from your settings.";
+                }
+                catch (ArgumentException)
+                {
+                    RestoreCustomExecutables(previous);
                     configurationWarning =
                         "VSCTabs could not remove unavailable custom VS Code paths from your settings.";
                 }
             }
+            if (retained.Any(setting => !IsValidSha256(setting.Sha256)))
+                configurationWarning =
+                    "A custom VS Code executable setting needs to be selected again " +
+                    "before it can be launched.";
             ReportConfigurationWarning();
             return result;
         }
 
         internal IList<string> CustomExecutablePaths()
         {
-            return customPaths.ToArray();
+            return customExecutables.Select(setting => setting.Path).ToArray();
         }
 
         internal bool TryAddCustom(string path, out VsCodeEdition edition, out string error)
@@ -184,13 +346,22 @@ namespace VSCTabs
                 error = "Choose a VS Code executable.";
                 return false;
             }
-            string extension = null;
+            string extension;
             try
             {
                 extension = Path.GetExtension(path);
             }
-            catch (Exception)
+            catch (ArgumentException)
             {
+                extension = null;
+            }
+            catch (NotSupportedException)
+            {
+                extension = null;
+            }
+            catch (SecurityException)
+            {
+                extension = null;
             }
             if (!String.Equals(extension, ".exe", StringComparison.OrdinalIgnoreCase))
             {
@@ -202,24 +373,63 @@ namespace VSCTabs
                 error = "The selected executable does not exist or cannot be accessed. Choose another .exe file.";
                 return false;
             }
-            if (Discover().Any(item => String.Equals(item.ExecutablePath, normalized,
-                StringComparison.OrdinalIgnoreCase)))
+            string pathError = getExecutablePathError(normalized);
+            if (pathError != null)
+            {
+                error = "The selected custom VS Code executable is not in a trusted, " +
+                    "protected local location. " + pathError;
+                return false;
+            }
+            List<VsCodeEdition> editions = Discover();
+            if (editions.Any(item => item.Kind != VsCodeEditionKind.Custom &&
+                String.Equals(item.ExecutablePath, normalized,
+                    StringComparison.OrdinalIgnoreCase)))
             {
                 error = "That VS Code executable is already available in the launch menu.";
                 return false;
             }
 
-            customPaths.Add(normalized);
+            string identity;
+            if (!TryReadExecutableIdentity(normalized, out identity, out error)) return false;
+
+            VsCodeExecutableSetting[] previous = customExecutables.ToArray();
+            int existingIndex = customExecutables.FindIndex(setting =>
+                String.Equals(setting.Path, normalized, StringComparison.OrdinalIgnoreCase));
+            var selected = new VsCodeExecutableSetting(normalized, identity);
+            if (existingIndex < 0)
+                customExecutables.Add(selected);
+            else
+                customExecutables[existingIndex] = selected;
             try
             {
-                store.Save(customPaths.ToArray());
+                SaveCustomExecutables();
             }
-            catch (Exception)
+            catch (IOException)
             {
-                customPaths.RemoveAt(customPaths.Count - 1);
+                RestoreCustomExecutables(previous);
                 error = "The custom executable could not be saved in your current-user settings.";
                 return false;
             }
+            catch (UnauthorizedAccessException)
+            {
+                RestoreCustomExecutables(previous);
+                error = "The custom executable could not be saved in your current-user settings.";
+                return false;
+            }
+            catch (SecurityException)
+            {
+                RestoreCustomExecutables(previous);
+                error = "The custom executable could not be saved in your current-user settings.";
+                return false;
+            }
+            catch (ArgumentException)
+            {
+                RestoreCustomExecutables(previous);
+                error = "The custom executable could not be saved in your current-user settings.";
+                return false;
+            }
+            configurationWarning = null;
+            lastReportedWarning = null;
             string name = Path.GetFileNameWithoutExtension(normalized);
             edition = new VsCodeEdition(VsCodeEditionKind.Custom,
                 String.IsNullOrEmpty(name) ? "Custom VS Code" : "Custom VS Code - " + name,
@@ -241,7 +451,19 @@ namespace VSCTabs
                 {
                     exists = directoryExists(folder);
                 }
-                catch (Exception)
+                catch (IOException)
+                {
+                }
+                catch (UnauthorizedAccessException)
+                {
+                }
+                catch (SecurityException)
+                {
+                }
+                catch (ArgumentException)
+                {
+                }
+                catch (NotSupportedException)
                 {
                 }
             }
@@ -298,6 +520,35 @@ namespace VSCTabs
                 error = "That VS Code executable is missing or no longer valid. Choose it again.";
                 return false;
             }
+            if (edition.Kind == VsCodeEditionKind.Custom)
+            {
+                string pathError = getExecutablePathError(executable);
+                if (pathError != null)
+                {
+                    error = "VSCTabs will not launch this custom VS Code executable from " +
+                        "an untrusted or mutable path. " + pathError;
+                    return false;
+                }
+                VsCodeExecutableSetting configured = customExecutables.FirstOrDefault(
+                    setting => String.Equals(setting.Path, executable,
+                        StringComparison.OrdinalIgnoreCase));
+                if (configured == null || !IsValidSha256(configured.Sha256))
+                {
+                    error = "This custom VS Code executable has not been identity-verified. " +
+                        "Choose it again with Choose custom VS Code executable... before launching.";
+                    return false;
+                }
+                string currentIdentity;
+                if (!TryReadExecutableIdentity(executable, out currentIdentity, out error))
+                    return false;
+                if (!String.Equals(currentIdentity, configured.Sha256,
+                    StringComparison.OrdinalIgnoreCase))
+                {
+                    error = "The custom VS Code executable has changed since it was selected. " +
+                        "Choose it again with Choose custom VS Code executable... before launching.";
+                    return false;
+                }
+            }
             var start = new ProcessStartInfo
             {
                 FileName = executable,
@@ -308,7 +559,10 @@ namespace VSCTabs
             {
                 if (startProcess(start)) return true;
             }
-            catch (Exception)
+            catch (Win32Exception)
+            {
+            }
+            catch (InvalidOperationException)
             {
             }
             error = "Windows could not start " + edition.DisplayName +
@@ -327,7 +581,19 @@ namespace VSCTabs
                 {
                     path = Path.GetFullPath(Path.Combine(root, relativePath));
                 }
-                catch (Exception)
+                catch (ArgumentException)
+                {
+                    continue;
+                }
+                catch (NotSupportedException)
+                {
+                    continue;
+                }
+                catch (IOException)
+                {
+                    continue;
+                }
+                catch (SecurityException)
                 {
                     continue;
                 }
@@ -348,7 +614,19 @@ namespace VSCTabs
                 normalized = Path.GetFullPath(path);
                 return fileExists(normalized);
             }
-            catch (Exception)
+            catch (ArgumentException)
+            {
+                return false;
+            }
+            catch (NotSupportedException)
+            {
+                return false;
+            }
+            catch (IOException)
+            {
+                return false;
+            }
+            catch (SecurityException)
             {
                 return false;
             }
@@ -366,7 +644,13 @@ namespace VSCTabs
                     AddInstallRoot(roots, knownRoots,
                         Path.Combine(localApplicationData, "Programs"));
                 }
-                catch (Exception)
+                catch (ArgumentException)
+                {
+                }
+                catch (NotSupportedException)
+                {
+                }
+                catch (IOException)
                 {
                 }
             }
@@ -389,25 +673,134 @@ namespace VSCTabs
                     normalized = normalized.TrimEnd(Path.DirectorySeparatorChar,
                         Path.AltDirectorySeparatorChar);
             }
-            catch (Exception)
+            catch (ArgumentException)
+            {
+                return;
+            }
+            catch (NotSupportedException)
+            {
+                return;
+            }
+            catch (IOException)
+            {
+                return;
+            }
+            catch (SecurityException)
             {
                 return;
             }
             if (knownRoots.Add(normalized)) roots.Add(normalized);
         }
 
-        private void LoadCustomPaths()
+        private void LoadCustomExecutables()
         {
             try
             {
-                string[] saved = store.Load();
-                if (saved != null) customPaths.AddRange(saved.Where(path => !String.IsNullOrWhiteSpace(path)));
+                var identityStore = store as IVsCodeExecutableIdentityStore;
+                VsCodeExecutableSetting[] saved;
+                if (identityStore == null)
+                {
+                    string[] paths = store.Load();
+                    saved = paths == null
+                        ? null
+                        : paths.Select(path =>
+                            new VsCodeExecutableSetting(path, null)).ToArray();
+                }
+                else
+                {
+                    saved = identityStore.LoadWithIdentities();
+                }
+                if (saved == null) return;
+                customExecutables.AddRange(saved.Where(setting =>
+                    setting != null && !String.IsNullOrWhiteSpace(setting.Path)));
             }
-            catch (Exception)
+            catch (IOException)
             {
                 configurationWarning =
                     "VSCTabs could not read its custom VS Code executable settings.";
             }
+            catch (UnauthorizedAccessException)
+            {
+                configurationWarning =
+                    "VSCTabs could not read its custom VS Code executable settings.";
+            }
+            catch (SecurityException)
+            {
+                configurationWarning =
+                    "VSCTabs could not read its custom VS Code executable settings.";
+            }
+            catch (ArgumentException)
+            {
+                configurationWarning =
+                    "VSCTabs could not read its custom VS Code executable settings.";
+            }
+        }
+
+        private void SaveCustomExecutables()
+        {
+            var identityStore = store as IVsCodeExecutableIdentityStore;
+            if (identityStore == null)
+                store.Save(customExecutables.Select(setting => setting.Path).ToArray());
+            else
+                identityStore.SaveWithIdentities(customExecutables.ToArray());
+        }
+
+        private bool TryReadExecutableIdentity(string path, out string identity, out string error)
+        {
+            identity = null;
+            error = null;
+            try
+            {
+                identity = readExecutableIdentity(path);
+            }
+            catch (IOException)
+            {
+            }
+            catch (UnauthorizedAccessException)
+            {
+            }
+            catch (SecurityException)
+            {
+            }
+            catch (CryptographicException)
+            {
+            }
+            catch (ArgumentException)
+            {
+            }
+            catch (NotSupportedException)
+            {
+            }
+            if (IsValidSha256(identity)) return true;
+            error = "VSCTabs could not verify the selected VS Code executable's file identity. " +
+                "Choose it again, or select another accessible executable.";
+            identity = null;
+            return false;
+        }
+
+        private void RestoreCustomExecutables(VsCodeExecutableSetting[] previous)
+        {
+            customExecutables.Clear();
+            customExecutables.AddRange(previous);
+        }
+
+        internal static bool IsValidSha256(string value)
+        {
+            if (String.IsNullOrEmpty(value) || value.Length != 64) return false;
+            for (int index = 0; index < value.Length; index++)
+            {
+                char character = value[index];
+                if (character < '0' || character > '9')
+                    if (character < 'A' || character > 'F')
+                        if (character < 'a' || character > 'f')
+                            return false;
+            }
+            return true;
+        }
+
+        private static string ComputeExecutableIdentity(string path)
+        {
+            return ExecutableTrust.ComputeSha256(path);
         }
 
         private void ReportConfigurationWarning()

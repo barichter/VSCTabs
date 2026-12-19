@@ -54,7 +54,8 @@ real user configuration.
   executables, tests, ZIP files, IDE state, or files under `artifacts\`. The sole
   reviewed release binaries are `dist\CodeWindowTabs.exe` for the legacy
   `v0.2.10` artifact and `dist\VSCTabs.exe` for a future VSCTabs release, each
-  updated together with `dist\SHA256SUMS.txt`.
+  updated together with `dist\SHA256SUMS.txt`. The legacy checksum is also
+  preserved separately in `dist\CodeWindowTabs.SHA256SUMS.txt`.
 - Remove machine-specific absolute paths and sensitive data from code, docs,
   logs, media, and issue attachments.
 - Never commit `.pfx`, `.p12`, `.snk`, `.key`, private keys, passwords, access

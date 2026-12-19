@@ -21,7 +21,7 @@ if not defined version (
   exit /b 1
 )
 
-if /i not "%version%"=="0.2.10" (
+if /i not "%version%"=="0.2.11" (
   echo No reviewed deterministic build stamp is defined for version %version%.
   echo Update the canonical timestamp and module identifier in build.cmd for the new release.
   echo Build failed. The existing artifacts\VSCTabs.exe was left unchanged.
@@ -63,6 +63,7 @@ if errorlevel 1 (
 )
 
 rem The .NET Framework compiler randomizes the PE timestamp and metadata module identifier.
+rem v0.2.11 canonical stamp: 2026-12-18 00:00 UTC; MVID b4b6bc38-20d8-4c0d-9b11-4a7f4a2c3d01.
 powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -Command ^
   "$ErrorActionPreference='Stop';" ^
   "$path=[IO.Path]::GetFullPath('%temporary%'); $bytes=[IO.File]::ReadAllBytes($path);" ^
@@ -90,8 +91,8 @@ powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -Command ^
   "$heapSizes=$bytes[$tables+6]; $valid=[BitConverter]::ToUInt64($bytes, $tables+8); if (($valid -band 1) -eq 0) { throw 'The CLI Module table is missing.' };" ^
   "$tableCount=0; for ($i=0; $i -lt 64; $i++) { if (([uint64]$valid -band ([uint64]1 -shl $i)) -ne 0) { $tableCount++ } }; $moduleRow=$tables+24+(4*$tableCount); $stringIndexSize=if (($heapSizes -band 1) -ne 0) { 4 } else { 2 };" ^
   "$guidIndexOffset=$moduleRow+2+$stringIndexSize; $guidIndex=if (($heapSizes -band 2) -ne 0) { [int](ReadU32 $guidIndexOffset) } else { [int](ReadU16 $guidIndexOffset) }; if ($guidIndex -lt 1) { throw 'The CLI Module MVID index is invalid.' };" ^
-  "$mvidOffset=$guidHeap+16*($guidIndex-1); [Array]::Copy([byte[]](0xdb,0x0e,0x05,0x6b), 0, $bytes, $pe+8, 4);" ^
-  "[Array]::Copy([byte[]](0x70,0x0b,0xa0,0x9c,0x4d,0x6c,0xb2,0x4b,0x84,0x67,0xae,0x93,0xe3,0xe8,0x54,0x0d), 0, $bytes, $mvidOffset, 16);" ^
+  "$mvidOffset=$guidHeap+16*($guidIndex-1); [Array]::Copy([byte[]](0x80,0x77,0x24,0x6b), 0, $bytes, $pe+8, 4);" ^
+  "[Array]::Copy([byte[]](0x38,0xbc,0xb6,0xb4,0xd8,0x20,0x0d,0x4c,0x9b,0x11,0x4a,0x7f,0x4a,0x2c,0x3d,0x01), 0, $bytes, $mvidOffset, 16);" ^
   "[IO.File]::WriteAllBytes($path, $bytes)"
 if errorlevel 1 (
   del /q "%temporary%" >nul 2>&1

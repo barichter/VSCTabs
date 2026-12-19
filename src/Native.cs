@@ -29,6 +29,8 @@ namespace VSCTabs
         private const int DwmTransitionsForcedDisabled = 3;
         private const int RestoreToMaximized = 2;
         private const int WpfAsyncWindowPlacement = 4;
+        private const uint MonitorDefaultToNearest = 2;
+        private const int EffectiveDpi = 0;
         private const uint EventObjectLocationChange = 0x0000800b;
         private const uint WinEventOutOfContext = 0;
         private const uint NoSize = 1, NoMove = 2, NoZOrder = 4, NoActivate = 16, NoOwnerZOrder = 512;
@@ -61,8 +63,20 @@ namespace VSCTabs
         [DllImport("dwmapi.dll", EntryPoint = "DwmSetWindowAttribute")] private static extern int SetDwmInt(IntPtr window, int id, ref int value, int size);
         [DllImport("user32.dll")] private static extern int GetWindowLong(IntPtr window, int index);
         [DllImport("user32.dll")] internal static extern uint GetDpiForWindow(IntPtr window);
+        [DllImport("user32.dll")] private static extern IntPtr MonitorFromPoint(Point point, uint flags);
+        [DllImport("shcore.dll")] private static extern int GetDpiForMonitor(IntPtr monitor, int type,
+            out uint dpiX, out uint dpiY);
         [DllImport("user32.dll")] internal static extern bool IsHungAppWindow(IntPtr window);
         [DllImport("user32.dll")] internal static extern short GetAsyncKeyState(int key);
+
+        internal static uint GetDpiForPoint(Point point)
+        {
+            IntPtr monitor = MonitorFromPoint(point, MonitorDefaultToNearest);
+            uint dpiX, dpiY;
+            if (monitor == IntPtr.Zero || GetDpiForMonitor(monitor, EffectiveDpi, out dpiX, out dpiY) != 0)
+                return 96u;
+            return Math.Max(96u, dpiX);
+        }
 
         internal static int Pid(IntPtr window)
         {
@@ -270,17 +284,26 @@ namespace VSCTabs
         // DWM reports the visible edge. SetWindowPos also counts the invisible resize border.
         internal static bool Place(IntPtr window, Rectangle target)
         {
-            Rect raw;
-            if (!GetWindowRect(window, out raw)) return false;
-            var visible = Bounds(window);
-            if (!SetWindowPos(window, IntPtr.Zero,
-                target.X + raw.Left - visible.Left, target.Y + raw.Top - visible.Top,
-                target.Width + raw.Bounds.Width - visible.Width, target.Height + raw.Bounds.Height - visible.Height,
-                NoActivate | NoZOrder | NoOwnerZOrder))
-                return false;
-            var actual = Bounds(window);
-            return Math.Abs(actual.X - target.X) <= 1 && Math.Abs(actual.Y - target.Y) <= 1 &&
-                Math.Abs(actual.Width - target.Width) <= 1 && Math.Abs(actual.Height - target.Height) <= 1;
+            for (int attempt = 0; attempt < 3; attempt++)
+            {
+                Rect raw;
+                if (!GetWindowRect(window, out raw)) return false;
+                var visible = Bounds(window);
+                if (visible == target) return true;
+                if (!SetWindowPos(window, IntPtr.Zero,
+                    target.X + raw.Left - visible.Left, target.Y + raw.Top - visible.Top,
+                    target.Width + raw.Bounds.Width - visible.Width,
+                    target.Height + raw.Bounds.Height - visible.Height,
+                    NoActivate | NoZOrder | NoOwnerZOrder))
+                    return false;
+                var actual = Bounds(window);
+                if (Math.Abs(actual.X - target.X) <= 1 && Math.Abs(actual.Y - target.Y) <= 1 &&
+                    Math.Abs(actual.Width - target.Width) <= 1 && Math.Abs(actual.Height - target.Height) <= 1)
+                    return true;
+                // The destination DPI can change the invisible border after the first move.
+                if (attempt < 2) Thread.Sleep(10);
+            }
+            return false;
         }
 
         // Let other applications cover the whole group, including its tab strip.

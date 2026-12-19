@@ -5,9 +5,9 @@ using System.Windows.Forms;
 [assembly: AssemblyTitle("VSCTabs")]
 [assembly: AssemblyProduct("VSCTabs")]
 [assembly: AssemblyDescription("Group live Visual Studio Code project windows on Windows")]
-[assembly: AssemblyVersion("0.2.10.0")]
-[assembly: AssemblyFileVersion("0.2.10.0")]
-[assembly: AssemblyInformationalVersion("0.2.10")]
+[assembly: AssemblyVersion("0.2.11.0")]
+[assembly: AssemblyFileVersion("0.2.11.0")]
+[assembly: AssemblyInformationalVersion("0.2.11")]
 
 namespace VSCTabs
 {

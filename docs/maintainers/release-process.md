@@ -6,7 +6,7 @@ repository metadata.
 
 Public copy for users stays in [README.md](../../README.md),
 [docs/user-guide.md](../user-guide.md), and
-[docs/release-notes/v0.2.10.md](../release-notes/v0.2.10.md).
+[docs/release-notes/v0.2.11.md](../release-notes/v0.2.11.md).
 
 ## Current source contract and the legacy v0.2.10 release
 
@@ -16,7 +16,7 @@ a new release, choose a new version and tag, add matching release notes and a
 reviewed `dist\VSCTabs.exe`, and update this process from any
 version-specific examples.
 
-The current source version is still 0.2.10 in:
+The current source candidate is 0.2.11 in:
 
 - `src\Program.cs` (`AssemblyVersion`, `AssemblyFileVersion`, and
   `AssemblyInformationalVersion`);
@@ -123,18 +123,99 @@ If signing is later approved:
 3. For Microsoft Artifact Signing, the service account, region endpoint,
    validated identity, certificate profile, RBAC, and client/Dlib belong in the
    approved external environment. Keep real metadata outside the repository.
-4. Sign with SHA-256 and an RFC 3161 timestamp. Verify the resulting
-   Authenticode policy with:
+4. Build the reviewed unsigned payload, then have the approved signing service
+   sign a separate copy with SHA-256 and an RFC 3161 timestamp:
 
    ```cmd
-   signtool verify /pa /v "artifacts\release\VSCTabs.exe"
+   call .\build.cmd
+   copy /y .\artifacts\VSCTabs.exe C:\Approved\VSCTabs-signed.exe
+   rem Invoke the approved managed signing service on VSCTabs-signed.exe here.
    ```
 
-5. Package only after signing succeeds, because Authenticode changes the
-   executable bytes.
-6. Regenerate `SHA256SUMS.txt` for the final executable and ZIP only after
-   signature verification.
-7. Have an independent verifier repeat signature, hash, version, ZIP, and
+   The exact signing-service options are deliberately external to the
+   repository. `release.cmd` never signs, creates a certificate, or accepts
+   private signing material. Keep the resulting copy outside `dist` and
+   `artifacts\release`; do not sign in place over `artifacts\VSCTabs.exe`.
+
+5. Point packaging at that already signed copy:
+
+   ```cmd
+   set "VSCTABS_SIGNED_INPUT=C:\Approved\VSCTabs-signed.exe"
+   ```
+
+   `VSCTABS_SIGNED_INPUT` must name an embedded-signed executable with a valid
+   Authenticode chain and timestamp certificate. The signed file cannot be the
+   deterministic build, the reviewed `dist\VSCTabs.exe`, or any file under
+   `artifacts\release`. `release.cmd signed` rebuilds the reviewed unsigned
+   payload and requires the signed input's canonical PE payload, including its
+   version resources, to match it. It then copies those exact signed bytes into
+   the staged package **before** creating the ZIP or `SHA256SUMS.txt`.
+
+6. Before signed verification, obtain the exact SHA-256 certificate
+   thumbprints from the approved signing identity and approved timestamping
+   identity, outside this repository. Configure these non-secret pins in the
+   verifier environment:
+
+   - `VSCTABS_APPROVED_SIGNER_SHA256` — the approved Authenticode signer
+     certificate's 64-hex SHA-256 thumbprint;
+   - `VSCTABS_APPROVED_TIMESTAMPER_SHA256` — the approved RFC 3161 timestamp
+     certificate's 64-hex SHA-256 thumbprint.
+
+   Signed verification has no built-in, example, or fallback pin. It fails
+   before package verification when either value is absent or malformed.
+   Values are matched exactly after case normalization. An exact certificate
+   thumbprint pins the certificate, including its subject, issuer, public key,
+   and validity data. Record the values in the approved release configuration
+   rather than deriving them from the candidate being checked.
+
+   `Get-AuthenticodeSignature` can display the candidate identities for
+   comparison:
+
+   ```powershell
+   $signature = Get-AuthenticodeSignature .\artifacts\release\VSCTabs.exe
+   $signature.SignerCertificate.GetCertHashString('SHA256')
+   $signature.TimeStamperCertificate.GetCertHashString('SHA256')
+   $signature.SignerCertificate | Select-Object Subject, Issuer
+   $signature.TimeStamperCertificate | Select-Object Subject, Issuer
+   ```
+
+7. Create the signed package:
+
+   ```cmd
+   call .\release.cmd signed
+   ```
+
+   Strict provenance is the default. For non-publishable development evidence,
+   use `release.cmd signed local` and `verify-release.cmd signed local`; never
+   upload that output. The subsequent verifier requires both pins. The existing
+   no-argument `release.cmd`, `release.cmd local`, and explicit
+   `release.cmd unsigned ...` forms retain the current unsigned behavior and
+   do not require signing variables.
+
+   The release verifier keeps `dist\VSCTabs.exe` as the reviewed unsigned
+   source-build baseline. In signed mode, it requires the staged executable to
+   be signed, linked to that baseline through its canonical PE payload, and
+   represented by identical bytes in the ZIP and final manifest.
+
+8. Run `verify-release.cmd signed` only with both approved pins present:
+
+   ```cmd
+   call .\verify-release.cmd signed
+   ```
+
+   The verifier extracts the actual signer and timestamp certificates from the
+   Authenticode signature, requires an RFC 3161 timestamp attribute, and rejects
+   a missing or unexpected signer/timestamper. Its `WinVerifyTrust` call checks
+   the whole certificate chain and revocation online, with timestamp lifetime
+   semantics and no cache-only behavior; revocation, CRL/OCSP, chain, or trust
+   uncertainty is a hard failure. This verifier-only network use does not
+   change the application's no-network design. The current release workflow
+   still intentionally invokes unsigned verification and requires no pin.
+
+9. Treat `SHA256SUMS.txt` as final only after it hashes the staged signed
+   executable and the ZIP that already contains those signed bytes. Do not
+   re-sign or replace either artifact after this step.
+10. Have an independent verifier repeat signature, hash, version, ZIP, and
    clean-download checks.
 
 Do not promise reproducibility, publisher trust, or signature longevity beyond
@@ -150,9 +231,12 @@ and [SignTool documentation](https://learn.microsoft.com/en-us/windows/win32/sec
 - [ ] Record the owner decision to preserve or rewrite existing public history
       and binary blobs.
 - [ ] Establish, test, and approve the external private security-reporting
-      route.
+      route. GitHub documents this feature for public repositories; plan and
+      approve the visibility/enablement sequence before using it.
 - [ ] Obtain an approved, privacy-reviewed real product capture; concept SVGs
       do not satisfy the real-capture gate.
+- [ ] Merge publication-facing policy and assets to `main` before changing
+      visibility; the current default branch does not contain them.
 - [ ] Complete the live Windows 11 Stable/Insiders matrix, including focus,
       menus, drag/reorder, launchers, displays/Snap, shutdown/logoff, and
       unresponsive-window recovery, or record an explicit residual-risk
