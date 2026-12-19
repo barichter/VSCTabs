@@ -12,7 +12,7 @@ setting change, or publication.
       `verify-release.cmd unsigned local`; record that these are local evidence.
 - [x] Commit the feature and publication documentation and open draft pull
       request #13 to `main`; owner review and merge are still pending.
-- [ ] Capture a real privacy-safe product image and obtain independent review.
+- [ ] Obtain independent review of the saved real privacy-safe product image.
 - [ ] Record the owner decision for unsigned versus signed publication.
 - [ ] Approve any visibility change; then enable and verify GitHub private
       vulnerability reporting immediately.

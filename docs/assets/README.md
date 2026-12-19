@@ -13,7 +13,7 @@ data.
 | `social-preview.svg` | Original 1280 by 640 SVG concept | Optional illustration only; not a screenshot or a replacement for the live capture. Export to an approved raster only after separate review. |
 | `product-overview.svg` | Original synthetic UI concept | Illustration only; it must never be described as a software screenshot. |
 | `capture-runbook.md` | Capture contract and privacy checklist | Active maintainer runbook. |
-| `code-window-tabs-live.png` or `code-window-tabs-live.gif` | Expected real capture | **MISSING — unresolved publication gate.** Do not substitute an SVG, staged mockup, or fabricated image. |
+| `code-window-tabs-live.png` | Real capture candidate | **Captured; independent review pending.** It shows synthetic Demo Web, Demo API, and Demo Docs tabs in a real VS Code Stable window. |
 
 The SVG files include titles and descriptions. README alt text identifies the
 illustration honestly. Review renderings for contrast, clipping, and privacy
@@ -36,3 +36,23 @@ manifest with:
 If live desktop validation is unavailable, leave the real-capture row as
 **MISSING** and do not claim that the illustration is representative product
 evidence.
+
+## Capture evidence
+
+- File: `code-window-tabs-live.png`
+- Dimensions: 1267 by 640; format: PNG; size: 18,367 bytes.
+- Capture date: 2026-12-18; operator: Copilot.
+- Candidate commit: `6db4c21688241de710822d41b53c09560b298771`.
+- Candidate executable SHA-256:
+  `A7D28E11787F3E86FF2762758FB023919A71A85F9A99A7107FA856FC1BC55F26`.
+- Capture SHA-256:
+  `269FBA15154EDC32CD4F6D334B3B055B84E998CB804A5C1A077592CFD4F3830C`.
+- Windows 11 Pro Insider Preview build 26220; VS Code Stable `1.151.0`;
+  VSCTabs `0.2.11`; capture monitor 1920 by 1200 at 96 DPI (100%).
+- Scenario: Demo Web selected; Demo API and Demo Docs also open in separate
+  synthetic Stable windows. The crop removes the prior real tab tail, taskbar,
+  desktop, account UI, and private paths.
+- Privacy inspection: no username, email, private project name, path, token,
+  notification, or sensitive editor content is visible. PNG metadata contains
+  only standard color and resolution tags.
+- Independent reviewer approval: pending.

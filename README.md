@@ -1,10 +1,9 @@
 # VSCTabs
 
-> **Visual asset gate:** no real, live-validated software capture is included yet.
-> The linked artwork is an original concept illustration, not a screenshot, and
-> does not satisfy the representative-capture publication requirement.
+> **Visual asset gate:** a real capture candidate is included below. Independent
+> privacy and product review is still pending before publication.
 
-![Original concept illustration with synthetic project tabs; not a software screenshot](https://raw.githubusercontent.com/barichter/VSCTabs/main/docs/assets/product-overview.svg)
+![Real VSCTabs 0.2.11 capture with synthetic Demo Web, Demo API, and Demo Docs tabs](https://raw.githubusercontent.com/barichter/VSCTabs/main/docs/assets/code-window-tabs-live.png)
 
 VSCTabs is a portable Windows 11 utility that gives separate Visual
 Studio Code project windows one shared tab strip. Click a tab to bring one
@@ -73,6 +72,23 @@ named ZIP from a third party.
 If you cannot trust the download source, build from reviewed source instead.
 
 See the [user guide](docs/user-guide.md) for controls and recovery steps.
+
+## Product capture evidence
+
+- Capture: `docs/assets/code-window-tabs-live.png`, 1267 by 640 PNG.
+- Captured 2026-12-18 by Copilot from the exact `0.2.11` candidate at commit
+  `6db4c21688241de710822d41b53c09560b298771`.
+- Candidate executable SHA-256:
+  `A7D28E11787F3E86FF2762758FB023919A71A85F9A99A7107FA856FC1BC55F26`.
+- Capture SHA-256:
+  `269FBA15154EDC32CD4F6D334B3B055B84E998CB804A5C1A077592CFD4F3830C`.
+- Windows 11 Pro Insider Preview build 26220; Visual Studio Code Stable
+  `1.151.0`; capture monitor 1920 by 1200 at 96 DPI (100%).
+- Scenario: Demo Web selected in a real VS Code Stable window, with synthetic
+  Demo API and Demo Docs tabs. The crop excludes taskbar, desktop, account UI,
+  private paths, and real project labels.
+- Privacy and metadata inspection completed; independent reviewer approval
+  remains pending.
 
 ## Build from source
 
