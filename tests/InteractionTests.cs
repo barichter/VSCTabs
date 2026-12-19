@@ -2531,12 +2531,17 @@ namespace VSCTabs
                     group.Body == firstBody && placements == 1,
                     "Timer or location updates fought an active group drag.");
 
+                int firstStripHeight = strip.Height;
                 Invoke(strip, "PositionStripAtDpi", 144u);
                 Assert(gesture.PointerPending && gesture.Dragging &&
                     object.ReferenceEquals(GetField(strip, "dragCapture"), grip) &&
-                    strip.Location == firstStripLocation,
+                    strip.Left == firstStripLocation.X &&
+                    strip.Top == firstStripLocation.Y + firstStripHeight - strip.Height &&
+                    strip.Bottom == group.Body.Top,
                     "A DPI layout update canceled or relocated an active cross-monitor drag.");
                 Invoke(strip, "PositionStripAtDpi", 96u);
+                Assert(strip.Left == firstStripLocation.X && strip.Bottom == group.Body.Top,
+                    "Returning to 96 DPI detached the strip from the active window.");
 
                 Point finalStripLocation = new Point(destinationWork.Left + 190,
                     destinationWork.Top + 125);
@@ -3483,7 +3488,12 @@ namespace VSCTabs
             var projectWindow = new TestWindow("Launch focus - Visual Studio Code",
                 new Rectangle(work.Left + 100, work.Top + 80, 560, 350));
             var handles = new List<IntPtr> { projectWindow.Handle };
-            var strip = new TabStrip(delegate { return handles; }, launcher);
+            var warnings = new List<string>();
+            var strip = new TabStrip(delegate { return handles; }, launcher, null,
+                new StartupRegistration(new TestStartupRegistrationStore(),
+                    @"C:\VSCTabs\VSCTabs.exe", delegate(string path) { return null; }),
+                new TestTraySettingsStore(), delegate(string warning) { warnings.Add(warning); },
+                false);
             try
             {
                 strip.Show();
@@ -3561,6 +3571,9 @@ namespace VSCTabs
                 Pump();
                 Assert(starts == 2 && Native.GetForegroundWindow() == projectWindow.Handle,
                     "A failed New Window launch did not restore the old project's focus.");
+                Assert(warnings.Any(warning =>
+                    warning.IndexOf("Windows could not start", StringComparison.OrdinalIgnoreCase) >= 0),
+                    "A failed New Window launch did not report its error without a modal dialog.");
 
                 plus.PerformClick();
                 Pump();
