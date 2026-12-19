@@ -201,7 +201,8 @@ SmartScreen presentation, or launch after a public download.
 
 ## Residual blockers
 
-- [ ] Obtain and approve a real, privacy-reviewed product screenshot.
+- [x] Obtain and approve a real, privacy-reviewed product screenshot; the
+      independent file and live VS Code Stable reviews both returned APPROVE.
 - [ ] Record the separate publication decision for signed versus unsigned
       binaries.
 - [x] Enable and verify the external private security-reporting route; owner

@@ -12,7 +12,8 @@ setting change, or publication.
       `verify-release.cmd unsigned local`; record that these are local evidence.
 - [x] Commit the feature and publication documentation and merge pull
       request #13 to `main`; post-merge Windows CI passed.
-- [ ] Obtain independent review of the saved real privacy-safe product image.
+- [x] Obtain independent review of the saved real privacy-safe product image,
+      including live VS Code Stable comparison.
 - [ ] Record the owner decision for unsigned versus signed publication.
 - [x] Make the repository public after owner-directed continuation; enable and
       verify GitHub private vulnerability reporting immediately.
@@ -30,7 +31,8 @@ candidate remains a separate publication-policy decision.
 - [x] Enable and verify the external private security-reporting route. The
       owner has administrator access to repository security advisories; no
       synthetic vulnerability report was submitted to test notifications.
-- [ ] Approve a privacy-reviewed real product capture.
+- [x] Approve a privacy-reviewed real product capture; the independent file
+      and live UI reviews both returned APPROVE.
 - [ ] Complete the live Windows 11 Stable/Insiders matrix or record explicit
       residual-risk acceptance.
 - [x] Merge the publication-facing changes to `main` before changing

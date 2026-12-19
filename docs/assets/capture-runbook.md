@@ -1,11 +1,10 @@
 # Privacy-Safe Product Capture Runbook
 
 The repository includes a real representative capture at
-`code-window-tabs-live.png`. Independent file review approved its privacy,
-crop, metadata, and factual alt text; a separate live UI comparison is tracked
-before publication. The SVG files remain original illustrations, not software
-screenshots. Use this runbook for future captures and keep the evidence with
-each asset.
+`code-window-tabs-live.png`. Independent file and live UI review approved its
+privacy, crop, metadata, factual alt text, and VS Code Stable composition. The
+SVG files remain original illustrations, not software screenshots. Use this
+runbook for future captures and keep the evidence with each asset.
 
 ## Capture contract
 
@@ -80,13 +79,13 @@ Before committing any captured media:
 
 - [x] The capture was made from a real reviewed executable, with its version and
       checksum recorded.
-- [ ] Stable or Insiders and every shown control were exercised successfully in a
-      live interactive Windows 11 session.
+- [x] The Stable capture scenario and shown VSCTabs controls were exercised in
+      a live interactive Windows 11 session.
 - [x] Every still frame or GIF frame shows only synthetic, privacy-reviewed
       content.
 - [x] The complete-frame, crop, and metadata review passed.
 - [x] `docs/assets/README.md` records the evidence and hashes above.
-- [ ] An independent reviewer compared the media with the actual live UI and
+- [x] An independent reviewer compared the media with the actual live UI and
       approved its factual alt text.
 - [x] No unverified SVG, mockup, or concept illustration is labeled or implied to
       be the real-capture evidence.
