@@ -30,8 +30,10 @@ namespace VSCTabs
             if (args != null && args.Length == 1 && args[0] == StartupArguments.TraySwitch &&
                 !String.IsNullOrEmpty(Environment.GetEnvironmentVariable("VSCTABS_STARTUP_TEST_MARKER")))
             {
-                File.WriteAllText(Environment.GetEnvironmentVariable("VSCTABS_STARTUP_TEST_MARKER"),
-                    "started");
+                string marker = Environment.GetEnvironmentVariable("VSCTABS_STARTUP_TEST_MARKER");
+                string temporary = marker + ".tmp";
+                File.WriteAllText(temporary, "started");
+                File.Move(temporary, marker);
                 return 0;
             }
             Application.EnableVisualStyles();
@@ -1055,9 +1057,10 @@ namespace VSCTabs
                     Assert(process.ExitCode == 0,
                         "The hash-verifying startup wrapper did not launch the approved copy: " +
                         process.StandardError.ReadToEnd() + process.StandardOutput.ReadToEnd());
-                    for (int attempt = 0; attempt < 40 && !File.Exists(marker); attempt++)
-                        Thread.Sleep(50);
-                    Assert(File.Exists(marker) && File.ReadAllText(marker) == "started",
+                    Assert(Native.WaitForState(delegate
+                    {
+                        return File.Exists(marker) && File.ReadAllText(marker) == "started";
+                    }, 100, 100),
                         "The approved copy did not run with the expected startup switch.");
                 }
                 File.Delete(marker);
@@ -1100,12 +1103,12 @@ namespace VSCTabs
                     }
                     catch (UnauthorizedAccessException)
                     {
-                        if (attempt == 29) throw;
+                        if (attempt == 49) throw;
                         Thread.Sleep(100);
                     }
                     catch (IOException)
                     {
-                        if (attempt == 29) throw;
+                        if (attempt == 49) throw;
                         Thread.Sleep(100);
                     }
                 }
