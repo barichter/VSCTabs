@@ -204,14 +204,16 @@ SmartScreen presentation, or launch after a public download.
 - [ ] Obtain and approve a real, privacy-reviewed product screenshot.
 - [ ] Record the separate publication decision for signed versus unsigned
       binaries.
-- [ ] Establish and approve the external private security-reporting route.
-- [ ] Decide whether to preserve or rewrite the existing public-history and
-      binary-blob footprint before repository publication.
+- [x] Enable and verify the external private security-reporting route; owner
+      administrator access to repository advisories was confirmed without
+      submitting a synthetic vulnerability.
+- [x] Preserve the existing history and binary-blob footprint; no rewrite was
+      performed.
 - [ ] Complete the live Windows 11 validation matrix in
       [README.md](../README.md), or record an explicit owner-approved residual
       risk.
 - [ ] After an explicitly approved publication, re-download every public asset,
       verify its manifest/signature, inspect the ZIP, launch it, and record the
       result.
-- [ ] Obtain the separate approval required to publish or change repository
-      visibility.
+- [x] Change repository visibility after owner-directed continuation; final
+      release publication remains a separate gate.

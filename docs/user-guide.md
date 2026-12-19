@@ -312,7 +312,8 @@ See the
 [support scope](https://github.com/barichter/VSCTabs/blob/main/SUPPORT.md) for
 the safe details to include in a public bug report. For a suspected
 vulnerability, do **not** use a public issue or send sensitive details to any
-project channel. Private vulnerability reporting has not yet been enabled and
-verified; follow the
-[security policy and reporting status](https://github.com/barichter/VSCTabs/blob/main/SECURITY.md)
-for the publication gate.
+other channel. Use GitHub's
+[private vulnerability report](https://github.com/barichter/VSCTabs/security/advisories/new);
+GitHub sign-in is required. See the
+[security policy](https://github.com/barichter/VSCTabs/blob/main/SECURITY.md)
+for safe details to include.

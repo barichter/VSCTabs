@@ -14,7 +14,8 @@ body:
         project labels with synthetic examples. For suspected vulnerabilities,
         read [SECURITY.md](https://github.com/barichter/VSCTabs/blob/main/SECURITY.md)
         and do not submit sensitive details here or to an unverified channel.
-        Private vulnerability reporting is not yet enabled and verified.
+        Use [GitHub private vulnerability reporting](https://github.com/barichter/VSCTabs/security/advisories/new);
+        GitHub sign-in is required.
 
   - type: checkboxes
     id: checks

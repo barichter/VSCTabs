@@ -1,7 +1,8 @@
 # VSCTabs
 
-> **Visual asset gate:** a real capture candidate is included below. Independent
-> privacy and product review is still pending before publication.
+> **Visual asset gate:** a real capture is included below. Independent file
+> review approved its privacy and product fidelity; live UI comparison is
+> tracked separately.
 
 ![Real VSCTabs 0.2.11 capture with synthetic Demo Web, Demo API, and Demo Docs tabs](https://raw.githubusercontent.com/barichter/VSCTabs/main/docs/assets/code-window-tabs-live.png)
 
@@ -14,11 +15,10 @@ There is no installer, package restore, elevation, telemetry, or network access.
 The application is dependency-free, uses the Windows-provided .NET Framework
 4.x runtime, and never runs inside or modifies Visual Studio Code.
 
-No GitHub Release is currently published. The `v0.2.10` tag exists, but its
-download assets are not available. Build from reviewed source for now; do not
-substitute similarly named third-party files. The current source may contain
-unreleased behavior, including tray and optional Windows startup controls.
-The next candidate is `0.2.11`; it has not been published.
+The `v0.2.10` tag exists, but its download assets are not available. The
+current release line is `0.2.11`. Use the GitHub Releases page for published
+assets, or build from reviewed source if none are available; do not substitute
+similarly named third-party files.
 
 ## Download availability
 
@@ -27,16 +27,15 @@ for a published version. Until assets are available there, use
 [Build from source](#build-from-source) below. The historical `v0.2.10` package
 is not currently downloadable.
 
-When a release is published, download both files from that same release into
-one folder:
+Download both files from the same release into one folder:
 
-- `CodeWindowTabs-v0.2.10-windows.zip` (for the historical package only)
+- `VSCTabs-v0.2.11-windows.zip`
 - `SHA256SUMS.txt`
 
-The historical ZIP contains:
+The ZIP contains:
 
 ```text
-CodeWindowTabs.exe
+VSCTabs.exe
 LICENSE
 README.md
 docs/user-guide.md
@@ -45,7 +44,7 @@ docs/user-guide.md
 In PowerShell, verify the ZIP against the matching manifest entry:
 
 ```powershell
-$asset = 'CodeWindowTabs-v0.2.10-windows.zip'
+$asset = 'VSCTabs-v0.2.11-windows.zip'
 $entry = Get-Content .\SHA256SUMS.txt |
   Where-Object { $_ -match ('\s+' + [regex]::Escape($asset) + '$') } |
   Select-Object -First 1
@@ -59,12 +58,12 @@ if ($expected -ne $actual) { throw 'SHA-256 mismatch. Do not extract or run this
 If the command completes and the hashes match, extract and launch:
 
 ```powershell
-Expand-Archive -LiteralPath .\CodeWindowTabs-v0.2.10-windows.zip `
-  -DestinationPath .\CodeWindowTabs-v0.2.10
-& .\CodeWindowTabs-v0.2.10\CodeWindowTabs.exe
+Expand-Archive -LiteralPath .\VSCTabs-v0.2.11-windows.zip `
+  -DestinationPath .\VSCTabs-v0.2.11
+& .\VSCTabs-v0.2.11\VSCTabs.exe
 ```
 
-The historical `v0.2.10` executable is **unsigned**, so Windows may report an
+The `v0.2.11` executable is **unsigned**, so Windows may report an
 unknown publisher. A checksum confirms that downloaded bytes match the attached
 manifest; it does **not** prove publisher identity. Obtain both files from the
 same trusted GitHub release, stop on a mismatch, and do not download a similarly
@@ -87,8 +86,9 @@ See the [user guide](docs/user-guide.md) for controls and recovery steps.
 - Scenario: Demo Web selected in a real VS Code Stable window, with synthetic
   Demo API and Demo Docs tabs. The crop excludes taskbar, desktop, account UI,
   private paths, and real project labels.
-- Privacy and metadata inspection completed; independent reviewer approval
-  remains pending.
+- Independent file review: **APPROVE** for privacy, crop, metadata, readable
+  synthetic labels, and factual alt text. Independent live UI comparison is
+  tracked separately.
 
 ## Build from source
 
@@ -214,10 +214,11 @@ tests do not prove every live integration case.
 - [v0.2.10 release notes](https://github.com/barichter/VSCTabs/blob/main/docs/release-notes/v0.2.10.md)
 
 For suspected vulnerabilities, **do not open a public issue or send sensitive
-details to any project channel**. Private vulnerability reporting has not yet
-been enabled and verified for this repository. Follow the
-[security policy and reporting status](https://github.com/barichter/VSCTabs/blob/main/SECURITY.md)
-and wait for an explicitly verified private channel.
+details to any other channel**. Use GitHub's
+[private vulnerability report](https://github.com/barichter/VSCTabs/security/advisories/new);
+GitHub sign-in is required. See the
+[security policy](https://github.com/barichter/VSCTabs/blob/main/SECURITY.md)
+for safe details to include.
 
 ## Contributing
 
