@@ -13,8 +13,9 @@ commit and `v<version>` tag. The signature argument remains first: use
 `unsigned` to validate the current unsigned candidate policy, or `signed` only
 for an explicitly signed candidate.
 Omitting the signature argument is equivalent to `unsigned` for verification.
-Neither mode records or replaces the unresolved publication approval for
-signed versus unsigned binaries.
+Neither mode records or replaces the owner publication decision for signed
+versus unsigned binaries. The `0.2.11` release used the unsigned candidate
+after owner-directed continuation.
 
 An untagged developer may explicitly request non-publishable local evidence:
 
@@ -36,8 +37,7 @@ directory because it resolves the repository root from its own location.
 
 On 2026-12-18, `build.cmd`, `test.cmd`, and `git diff --check` passed for the
 `0.2.11` candidate. The unsigned candidate was placed at `dist\VSCTabs.exe`
-with its SHA-256 manifest from the deterministic build; owner review is still
-pending. `release.cmd local` and
+with its SHA-256 manifest from the deterministic build. `release.cmd local` and
 `verify-release.cmd unsigned local` passed, including two byte-identical builds,
 native-window tests, exact package contents, and prohibited-content checks.
 The executable SHA-256 is
@@ -46,7 +46,26 @@ ZIP SHA-256 is `7DA9BB707DE9A1AC0DC2AA591B1232EAFD6F59C8569EC1482ECC942AB9B4A341
 This is local evidence only: it does not approve a release, replace the
 historical `v0.2.10` tag, or satisfy strict provenance. PR #13 (`e8c4b59`)
 merged the publication-facing policy and asset documentation into `main`;
-post-merge Windows CI passed. Strict provenance remains a separate gate.
+post-merge Windows CI passed. The final `v0.2.11` strict tag gate passed
+separately; see the published evidence below.
+
+## Published 0.2.11 evidence
+
+- Release: https://github.com/barichter/VSCTabs/releases/tag/v0.2.11
+- Reviewed tag commit: `889371eb5dd72264430ea232441e3ff2d6b0e597`.
+- Strict package workflow `50454937190` and tag CI `50454937256` passed.
+- Executable SHA-256:
+  `A7D28E11787F3E86FF2762758FB023919A71A85F9A99A7107FA856FC1BC55F26`.
+- Published ZIP SHA-256:
+  `2FCD307A3A1E196A24E733C5525F80FF96449D7AAF3121C707A016C473D02365`.
+- Manifest SHA-256:
+  `665B435132A46E13F29B24E2D295D2A706BB74338A68D56C8A729A1F82DC9280`.
+- Anonymous public downloads matched all three hashes. The manifest, exact ZIP
+  allowlist, archived executable, unsigned Authenticode state, and `0.2.11.0`
+  PE version were verified.
+- The downloaded executable launched and cleanly handed off to the already
+  running exact candidate with exit code `0`. A fresh-instance SmartScreen
+  warning was not exercised.
 
 ## Strict release-candidate contract
 
@@ -203,8 +222,8 @@ SmartScreen presentation, or launch after a public download.
 
 - [x] Obtain and approve a real, privacy-reviewed product screenshot; the
       independent file and live VS Code Stable reviews both returned APPROVE.
-- [ ] Record the separate publication decision for signed versus unsigned
-      binaries.
+- [x] Publish the existing unsigned binary after owner-directed continuation;
+      no signing certificate was used.
 - [x] Enable and verify the external private security-reporting route; owner
       administrator access to repository advisories was confirmed without
       submitting a synthetic vulnerability.
@@ -213,8 +232,8 @@ SmartScreen presentation, or launch after a public download.
 - [ ] Complete the live Windows 11 validation matrix in
       [README.md](../README.md), or record an explicit owner-approved residual
       risk.
-- [ ] After an explicitly approved publication, re-download every public asset,
-      verify its manifest/signature, inspect the ZIP, launch it, and record the
+- [x] After publication, re-download every public asset, verify its
+      manifest/signature, inspect the ZIP, launch-check it, and record the
       result.
-- [x] Change repository visibility after owner-directed continuation; final
-      release publication remains a separate gate.
+- [x] Change repository visibility and publish after owner-directed
+      continuation.
