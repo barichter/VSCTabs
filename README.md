@@ -14,17 +14,16 @@ There is no installer, package restore, elevation, telemetry, or network access.
 The application is dependency-free, uses the Windows-provided .NET Framework
 4.x runtime, and never runs inside or modifies Visual Studio Code.
 
-The `v0.2.10` tag exists, but its download assets are not available. The
-current release line is `0.2.11`. Use the GitHub Releases page for published
-assets, or build from reviewed source if none are available; do not substitute
-similarly named third-party files.
+The current published release is [`v0.2.11`](https://github.com/barichter/VSCTabs/releases/tag/v0.2.11).
+Download its official Windows ZIP below, or build from reviewed source.
+Do not substitute similarly named third-party files.
 
 ## Download availability
 
-Check the [GitHub Releases page](https://github.com/barichter/VSCTabs/releases)
-for a published version. Until assets are available there, use
-[Build from source](#build-from-source) below. The historical `v0.2.10` package
-is not currently downloadable.
+Open the [VSCTabs 0.2.11 release](https://github.com/barichter/VSCTabs/releases/tag/v0.2.11).
+The Windows ZIP and checksum manifest are available there. If you prefer
+not to run a downloaded executable, see [Build from source](#build-from-source)
+below.
 
 Download both files from the same release into one folder:
 
@@ -69,7 +68,9 @@ same trusted GitHub release, stop on a mismatch, and do not download a similarly
 named ZIP from a third party.
 If you cannot trust the download source, build from reviewed source instead.
 
-See the [user guide](docs/user-guide.md) for controls and recovery steps.
+See the [current online user guide](https://github.com/barichter/VSCTabs/blob/main/docs/user-guide.md)
+for controls and recovery steps. The guide packaged in the original `v0.2.11`
+ZIP contains older download instructions; use the `v0.2.11` filenames above.
 
 ## Product capture evidence
 
@@ -210,7 +211,8 @@ tests do not prove every live integration case.
 - [User guide and troubleshooting](docs/user-guide.md)
 - [Support scope](https://github.com/barichter/VSCTabs/blob/main/SUPPORT.md)
 - [Security policy and reporting status](https://github.com/barichter/VSCTabs/blob/main/SECURITY.md)
-- [v0.2.10 release notes](https://github.com/barichter/VSCTabs/blob/main/docs/release-notes/v0.2.10.md)
+- [v0.2.11 release notes and downloads](https://github.com/barichter/VSCTabs/releases/tag/v0.2.11)
+- [Historical v0.2.10 release notes](https://github.com/barichter/VSCTabs/blob/main/docs/release-notes/v0.2.10.md)
 
 For suspected vulnerabilities, **do not open a public issue or send sensitive
 details to any other channel**. Use GitHub's
