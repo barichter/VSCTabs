@@ -126,10 +126,11 @@ use **Exit and release all windows** in the tray menu.
 **Start with Windows (in tray)** is a checked, opt-in setting and is off by
 default. Enabling it writes one `VSCTabs` value under
 `HKCU\Software\Microsoft\Windows\CurrentVersion\Run` for the current Windows
-user. The value contains only the quoted current executable path and an internal
-tray-start switch. This setting does not use an installer, Task Scheduler,
-service, elevation, machine-wide registry key, network access, or another
-application's startup entry.
+user. The value contains either the quoted current executable path and an internal
+tray-start switch or a local Windows PowerShell command that verifies the approved
+executable before launching it. This setting does not use an installer, Task
+Scheduler, service, elevation, machine-wide registry key, network access, or
+another application's startup entry.
 The three-dot menu exposes the same setting as **Start with Windows**, even when
 **Show tray icon** is off. It launches at your next Windows sign-in after sign-out
 or reboot, not before login. The tray icon is optional; when it is off, the
@@ -137,16 +138,19 @@ startup launch shows the tab strip normally.
 
 An existing Run entry under the legacy `Code Window Tabs` name is recognized for
 compatibility. The setting is shown as enabled only when the command is VSCTabs'
-exact current executable path plus `--tray`. A moved, edited, or tray-less command
-is therefore shown separately as stale, not as disabled. A non-text entry is
-shown as invalid. For either condition VSCTabs warns that Windows can still have
-an existing entry and adds **Remove stale Windows startup entry** or
-**Remove invalid Windows startup entry** to the tray menu. That action deletes
-the current-user VSCTabs and legacy Run values without first writing a
-replacement. Selecting **Start with Windows (in tray)** instead replaces the
-old value with the current command. Unchecking an already-current setting
-removes both names. The three-dot menu also offers removal for stale, invalid, or
-unsafe entries, so tray access is not required to repair startup.
+exact current executable path plus `--tray` for a trusted copy, or the exact
+approved verifier for the current executable identity. A moved, edited, tray-less,
+or changed-copy command is shown separately as stale, not as disabled. A non-text
+entry is shown as invalid. If a matching verifier exists but the executable cannot
+be read, the state is shown as **verification unavailable** rather than current
+or stale. VSCTabs warns that Windows can still have an existing entry and offers
+**Remove stale Windows startup entry**, **Remove invalid Windows startup entry**,
+or **Remove unverified Windows startup entry** in the tray menu. That action
+deletes the current-user VSCTabs and legacy Run values without first writing a
+replacement. Selecting **Start with Windows (in tray)** instead replaces the old
+value with the current command. Unchecking an already-current setting removes
+both names. The three-dot menu also offers removal for stale, invalid, unsafe, or
+unverified entries, so tray access is not required to repair startup.
 
 When Windows launches that entry, VSCTabs runs normally with its strip
 hidden and its notification-area icon visible. This is ordinary optional startup,
@@ -165,10 +169,21 @@ Signed copies in protected fixed-local, non-reparse locations can enable this
 feature directly. For an unsigned or user-writable copy on a fixed local,
 non-reparse path, choose **Start with Windows** and confirm that you want to
 approve that exact copy. VSCTabs records its SHA-256 identity and uses Windows
-PowerShell to verify it before launching at sign-in. If the executable changes
-or cannot be verified, it is not launched; open VSCTabs and choose the startup
-setting again to approve the new copy. An older exact command without this
-verification is shown as unsafe and can be removed or replaced.
+PowerShell to verify it before launching at sign-in. If another program briefly
+locks the executable, verification retries automatically for a few seconds
+without allowing writes or replacement. If it stays locked, VSCTabs does not
+launch; close programs using it and retry or open VSCTabs manually. Do not
+reapprove an unchanged copy just to clear a temporary lock. Opening VSCTabs
+normally also upgrades an older approved verifier in place when the executable
+hash still matches; it does not ask for approval again. An automatic `--tray`
+launch does not rewrite the setting. Changed, moved, unreadable, invalid, unsafe,
+or tampered entries are left unchanged; a concurrent edit detected before
+writing is not overwritten.
+If the update is blocked, reopen VSCTabs to retry without reapproving unchanged
+bytes. If the executable actually changed, VSCTabs does not launch it: after a
+deliberate update or move, open VSCTabs and choose the startup setting again to
+approve only a copy you trust. An older exact command without this verification
+is shown as unsafe and can be removed or replaced.
 
 ## Opening Visual Studio Code
 

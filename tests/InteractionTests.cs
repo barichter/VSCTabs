@@ -9,6 +9,7 @@ using System.Reflection;
 using System.Runtime.InteropServices;
 using System.Security.AccessControl;
 using System.Security.Principal;
+using System.Text;
 using System.Threading;
 using System.Windows.Forms;
 
@@ -54,6 +55,20 @@ namespace VSCTabs
                 TestGroupStartupControl);
             Run("approved unsigned startup pins and verifies the exact executable",
                 TestVerifiedStartup);
+            Run("stable startup verification rejects changed and case-tampered commands",
+                TestStartupVerificationState);
+            Run("legacy startup verifier upgrades only on manual opening",
+                TestLegacyStartupMigration);
+            Run("legacy startup migration refuses changed, tampered, foreign, and missing entries",
+                TestLegacyStartupMigrationGuards);
+            Run("legacy startup migration preserves raced and failed writes",
+                TestLegacyStartupMigrationWriteFailures);
+            Run("transient executable reads preserve an existing startup approval",
+                TestStartupVerificationFailure);
+            Run("startup wrapper distinguishes changed, locked, and missing executables",
+                TestStartupVerificationWrapperFailures);
+            Run("startup wrapper retries a transient lock and launches after it clears",
+                TestStartupVerificationRetryRecovery);
             Run("current-user tray and startup settings survive a fresh process",
                 TestNativeTrayPersistence);
             Run("single-instance arguments classify normal and startup-tray launches",
@@ -1064,7 +1079,8 @@ namespace VSCTabs
                         "The approved copy did not run with the expected startup switch.");
                 }
                 File.Delete(marker);
-                command = StartupRegistration.BuildVerifiedCommandLine(copy, new string('0', 64));
+                command = StartupRegistration.BuildVerifiedCommandLine(copy,
+                    copyHash == new string('0', 64) ? new string('1', 64) : new string('0', 64));
                 encoded = command.Substring(command.LastIndexOf(' ') + 1);
                 start.Arguments = "-NoProfile -NonInteractive -EncodedCommand " + encoded;
                 using (Process process = Process.Start(start))
@@ -1113,6 +1129,684 @@ namespace VSCTabs
                     }
                 }
             }
+        }
+
+        private static void TestStartupVerificationState()
+        {
+            string executable = CreateStartupVerificationFixture();
+            try
+            {
+                var store = new TestStartupRegistrationStore();
+                var registration = new StartupRegistration(store, executable,
+                    delegate(string path) { return "The executable is unsigned."; });
+                string hash, error;
+                StartupRegistrationState state;
+                Assert(registration.TryGetStartupIdentity(out hash, out error) &&
+                    VsCodeLauncher.IsValidSha256(hash),
+                    "The fixture startup identity could not be hashed: " + error);
+                string command = StartupRegistration.BuildVerifiedCommandLine(executable, hash);
+                store.CommandLine = command;
+                Assert(registration.TryGetState(out state, out error) &&
+                    state == StartupRegistrationState.Current && error == null &&
+                    store.WriteAttempts == 0 && store.DeleteAttempts == 0,
+                    "A stable approved startup command was classified or rewritten: " + error);
+
+                string legacy = BuildLegacyVerifiedCommandLine(executable, hash);
+                string storedHash;
+                store.CommandLine = legacy;
+                Assert(!String.Equals(command, legacy, StringComparison.Ordinal) &&
+                    registration.TryGetVerifiedCommandHash(legacy, out storedHash) &&
+                    String.Equals(hash, storedHash, StringComparison.OrdinalIgnoreCase) &&
+                    registration.TryGetState(out state, out error) &&
+                    state == StartupRegistrationState.Current &&
+                    store.CommandLine == legacy && store.WriteAttempts == 0 &&
+                    store.DeleteAttempts == 0,
+                    "A stable approval from the previous startup verifier was not recognized.");
+
+                int encodedStart = command.LastIndexOf(' ') + 1;
+                store.CommandLine = command.Substring(0, encodedStart).ToUpperInvariant() +
+                    command.Substring(encodedStart);
+                Assert(registration.TryGetState(out state, out error) &&
+                    state == StartupRegistrationState.Current,
+                    "Case-insensitive PowerShell command syntax changed the approved identity.");
+                store.CommandLine = StartupRegistration.BuildVerifiedCommandLine(executable,
+                    hash.ToLowerInvariant());
+                Assert(store.CommandLine == command &&
+                    registration.TryGetState(out state, out error) &&
+                    state == StartupRegistrationState.Current,
+                    "A case-equivalent hash changed a stable startup registration.");
+
+                string tamperedCommand = TamperStartupCommand(command);
+                store.CommandLine = tamperedCommand;
+                Assert(registration.TryGetState(out state, out error) &&
+                    state == StartupRegistrationState.Stale &&
+                    store.WriteAttempts == 0 && store.DeleteAttempts == 0,
+                    "Case-tampered Base64 was accepted as the stable approved startup command.");
+                Assert(!registration.TryGetVerifiedCommandHash(tamperedCommand, out storedHash) &&
+                    storedHash == null,
+                    "Case-tampered Base64 returned an approved hash.");
+
+                store.CommandLine = command;
+                var raceStore = new TestStartupRegistrationStore();
+                var raceRegistration = new StartupRegistration(raceStore, executable,
+                    delegate(string path) { return "The executable is unsigned."; });
+                var launcher = new VsCodeLauncher(new TestExecutableStore(new string[0]),
+                    delegate(string path) { return false; },
+                    delegate(string path) { return false; },
+                    delegate(ProcessStartInfo start) { return true; },
+                    @"C:\Local AppData", @"C:\Program Files", @"C:\Program Files (x86)");
+                var warnings = new List<string>();
+                using (var strip = new TabStrip(delegate { return new List<IntPtr>(); }, launcher,
+                    null, raceRegistration, new TestTraySettingsStore(),
+                    delegate(string warning) { warnings.Add(warning); }, false,
+                    delegate(string message, string title)
+                    {
+                        File.AppendAllText(executable, " changed");
+                        return true;
+                    }))
+                {
+                    strip.CreateControl();
+                    var group = (ToolStripMenuItem)GetField(strip, "groupStart");
+                    group.PerformClick();
+                    Assert(raceStore.CommandLine == null && raceStore.WriteAttempts == 0 &&
+                        warnings.Any(warning => warning.IndexOf("changed",
+                            StringComparison.OrdinalIgnoreCase) >= 0),
+                        "The startup UI silently reapproved a file changed during confirmation.");
+                }
+                string changedHash;
+                Assert(registration.TryGetStartupIdentity(out changedHash, out error) &&
+                    !String.Equals(hash, changedHash, StringComparison.OrdinalIgnoreCase) &&
+                    registration.TryGetState(out state, out error) &&
+                    state == StartupRegistrationState.Stale &&
+                    store.CommandLine == command && store.WriteAttempts == 0 &&
+                    store.DeleteAttempts == 0,
+                    "A changed executable was trusted or silently rewrote its existing approval.");
+                Assert(!registration.TrySetVerifiedState(true, hash, out state, out error) &&
+                    state == StartupRegistrationState.Stale &&
+                    !String.IsNullOrEmpty(error) &&
+                    error.IndexOf("changed", StringComparison.OrdinalIgnoreCase) >= 0 &&
+                    store.CommandLine == command && store.WriteAttempts == 0,
+                    "A file changed after approval silently received a new startup identity.");
+                Assert(registration.TrySetVerifiedState(true, changedHash, out state, out error) &&
+                    state == StartupRegistrationState.Current && store.WriteAttempts == 1 &&
+                    registration.TryGetState(out state, out error) &&
+                    state == StartupRegistrationState.Current,
+                    "Explicitly reapproving a changed copy did not replace its old identity.");
+            }
+            finally
+            {
+                DeleteStartupVerificationFixture(executable);
+            }
+        }
+
+        private static void TestLegacyStartupMigration()
+        {
+            string executable = CreateStartupVerificationFixture();
+            try
+            {
+                string hash = ExecutableTrust.ComputeSha256(executable);
+                string legacy = BuildLegacyVerifiedCommandLine(executable, hash);
+                string current = StartupRegistration.BuildVerifiedCommandLine(executable, hash);
+                var store = new TestStartupRegistrationStore { CommandLine = legacy };
+                var registration = new StartupRegistration(store, executable,
+                    delegate(string path) { return "The executable is unsigned."; });
+                bool upgraded;
+                string error;
+                Assert(registration.TryUpgradeLegacyVerifiedCommand(false, out upgraded, out error) &&
+                    !upgraded && error == null && store.CommandLine == legacy &&
+                    store.ReadAttempts == 0 && store.CompareAttempts == 0 &&
+                    store.WriteAttempts == 0,
+                    "Tray startup attempted to upgrade an existing approval.");
+                Assert(registration.TryUpgradeLegacyVerifiedCommand(true, out upgraded, out error) &&
+                    upgraded && error == null && store.CommandLine == current &&
+                    store.CompareAttempts == 1 && store.WriteAttempts == 1 &&
+                    store.DeleteAttempts == 0,
+                    "A matching legacy approval did not upgrade without a second approval: " + error);
+                Assert(registration.TryUpgradeLegacyVerifiedCommand(true, out upgraded, out error) &&
+                    !upgraded && error == null && store.CommandLine == current &&
+                    store.CompareAttempts == 1 && store.WriteAttempts == 1,
+                    "An already-current verifier was rewritten by migration.");
+                StartupRegistrationState state;
+                Assert(registration.TryGetState(out state, out error) &&
+                    state == StartupRegistrationState.Current,
+                    "The migrated verifier did not remain current.");
+
+                var launcher = new VsCodeLauncher(new TestExecutableStore(new string[0]),
+                    delegate(string path) { return false; },
+                    delegate(string path) { return false; },
+                    delegate(ProcessStartInfo start) { return true; },
+                    @"C:\Local AppData", @"C:\Program Files", @"C:\Program Files (x86)");
+                int confirmations = 0;
+                var warnings = new List<string>();
+                Func<string, string, bool> confirm = delegate
+                {
+                    confirmations++;
+                    return false;
+                };
+                var trayStore = new TestStartupRegistrationStore { CommandLine = legacy };
+                var trayRegistration = new StartupRegistration(trayStore, executable,
+                    delegate(string path) { return "The executable is unsigned."; });
+                using (var strip = new TabStrip(delegate { return new List<IntPtr>(); }, launcher,
+                    null, trayRegistration, new TestTraySettingsStore(),
+                    delegate(string warning) { warnings.Add(warning); }, true, confirm))
+                {
+                    strip.CreateControl();
+                    Assert(trayStore.CommandLine == legacy && trayStore.CompareAttempts == 0 &&
+                        trayStore.WriteAttempts == 0 && confirmations == 0,
+                        "Opening in tray mode migrated or prompted for an existing approval.");
+                    strip.ReceiveSingleInstanceCommand(SingleInstanceCommand.None);
+                    Assert(trayStore.CommandLine == legacy && trayStore.CompareAttempts == 0 &&
+                        trayStore.WriteAttempts == 0,
+                        "A duplicate tray launch migrated an existing approval.");
+                    strip.ReceiveSingleInstanceCommand(SingleInstanceCommand.Show);
+                    Assert(trayStore.CommandLine == current && trayStore.CompareAttempts == 1 &&
+                        trayStore.WriteAttempts == 1 && confirmations == 0,
+                        "A normal duplicate did not migrate the approval on manual opening.");
+                }
+
+                warnings.Clear();
+                var manualStore = new TestStartupRegistrationStore { CommandLine = legacy };
+                var manualRegistration = new StartupRegistration(manualStore, executable,
+                    delegate(string path) { return "The executable is unsigned."; });
+                using (var strip = new TabStrip(delegate { return new List<IntPtr>(); }, launcher,
+                    null, manualRegistration, new TestTraySettingsStore(),
+                    delegate(string warning) { warnings.Add(warning); }, false, confirm))
+                {
+                    strip.CreateControl();
+                    Assert(manualStore.CommandLine == current && manualStore.CompareAttempts == 1 &&
+                        manualStore.WriteAttempts == 1 && confirmations == 0 && warnings.Count == 0,
+                        "Manual opening did not migrate the exact approval silently.");
+                }
+            }
+            finally
+            {
+                DeleteStartupVerificationFixture(executable);
+            }
+        }
+
+        private static void TestLegacyStartupMigrationGuards()
+        {
+            string executable = CreateStartupVerificationFixture();
+            try
+            {
+                string hash = ExecutableTrust.ComputeSha256(executable);
+                string legacy = BuildLegacyVerifiedCommandLine(executable, hash);
+                string foreign = BuildLegacyVerifiedCommandLine(
+                    Path.Combine(Path.GetDirectoryName(executable), "foreign.exe"), hash);
+                string[] ineligible = new[]
+                {
+                    null,
+                    TamperStartupCommand(legacy),
+                    foreign,
+                    StartupRegistration.BuildCommandLine(executable)
+                };
+                foreach (string command in ineligible)
+                {
+                    var store = new TestStartupRegistrationStore { CommandLine = command };
+                    var registration = new StartupRegistration(store, executable,
+                        delegate(string path) { return "The executable is unsigned."; });
+                    bool upgraded;
+                    string error;
+                    Assert(registration.TryUpgradeLegacyVerifiedCommand(true, out upgraded, out error) &&
+                        !upgraded && error == null && store.CommandLine == command &&
+                        store.CompareAttempts == 0 && store.WriteAttempts == 0 &&
+                        store.DeleteAttempts == 0,
+                        "An ineligible startup command was migrated or reported as an approval.");
+                }
+
+                var invalid = new TestStartupRegistrationStore { InvalidValue = true };
+                var invalidRegistration = new StartupRegistration(invalid, executable,
+                    delegate(string path) { return null; });
+                bool invalidUpgraded;
+                string invalidError;
+                Assert(invalidRegistration.TryUpgradeLegacyVerifiedCommand(true, out invalidUpgraded,
+                    out invalidError) && !invalidUpgraded && invalidError == null &&
+                    invalid.CompareAttempts == 0 && invalid.WriteAttempts == 0,
+                    "A non-text startup registration was migrated.");
+
+                var duplicate = new TestStartupRegistrationStore
+                {
+                    CommandLines = new[] { legacy, legacy }
+                };
+                var duplicateRegistration = new StartupRegistration(duplicate, executable,
+                    delegate(string path) { return null; });
+                bool duplicateUpgraded;
+                string duplicateError;
+                Assert(duplicateRegistration.TryUpgradeLegacyVerifiedCommand(true, out duplicateUpgraded,
+                    out duplicateError) && !duplicateUpgraded && duplicateError == null &&
+                    duplicate.CompareAttempts == 0 && duplicate.WriteAttempts == 0,
+                    "Ambiguous duplicate startup registrations were migrated.");
+
+                var unreadable = new TestStartupRegistrationStore
+                {
+                    CommandLine = legacy,
+                    FailRead = true
+                };
+                var unreadableRegistration = new StartupRegistration(unreadable, executable,
+                    delegate(string path) { return null; });
+                bool unreadableUpgraded;
+                string unreadableError;
+                Assert(!unreadableRegistration.TryUpgradeLegacyVerifiedCommand(true,
+                    out unreadableUpgraded, out unreadableError) && !unreadableUpgraded &&
+                    !String.IsNullOrEmpty(unreadableError) && unreadable.CommandLine == legacy &&
+                    unreadable.CompareAttempts == 0 && unreadable.WriteAttempts == 0,
+                    "An unreadable registration was silently rewritten.");
+
+                File.AppendAllText(executable, " changed");
+                var changed = new TestStartupRegistrationStore { CommandLine = legacy };
+                var changedRegistration = new StartupRegistration(changed, executable,
+                    delegate(string path) { return null; });
+                bool changedUpgraded;
+                string changedError;
+                Assert(changedRegistration.TryUpgradeLegacyVerifiedCommand(true, out changedUpgraded,
+                    out changedError) && !changedUpgraded && changedError == null &&
+                    changed.CommandLine == legacy && changed.CompareAttempts == 0 &&
+                    changed.WriteAttempts == 0,
+                    "A changed executable silently received a retry-aware approval.");
+
+                File.Delete(executable);
+                var missing = new TestStartupRegistrationStore { CommandLine = legacy };
+                var missingRegistration = new StartupRegistration(missing, executable,
+                    delegate(string path) { return null; });
+                bool missingUpgraded;
+                string missingError;
+                Assert(!missingRegistration.TryUpgradeLegacyVerifiedCommand(true, out missingUpgraded,
+                    out missingError) && !missingUpgraded && !String.IsNullOrEmpty(missingError) &&
+                    missing.CommandLine == legacy && missing.CompareAttempts == 0 &&
+                    missing.WriteAttempts == 0,
+                    "A missing executable silently migrated its prior approval.");
+            }
+            finally
+            {
+                DeleteStartupVerificationFixture(executable);
+            }
+        }
+
+        private static void TestLegacyStartupMigrationWriteFailures()
+        {
+            string executable = CreateStartupVerificationFixture();
+            try
+            {
+                string hash = ExecutableTrust.ComputeSha256(executable);
+                string legacy = BuildLegacyVerifiedCommandLine(executable, hash);
+                string foreign = BuildLegacyVerifiedCommandLine(
+                    Path.Combine(Path.GetDirectoryName(executable), "foreign.exe"), hash);
+                var failed = new TestStartupRegistrationStore
+                {
+                    CommandLine = legacy,
+                    FailWrite = true
+                };
+                var failedRegistration = new StartupRegistration(failed, executable,
+                    delegate(string path) { return null; });
+                bool upgraded;
+                string error;
+                Assert(!failedRegistration.TryUpgradeLegacyVerifiedCommand(true, out upgraded, out error) &&
+                    !upgraded && !String.IsNullOrEmpty(error) && failed.CommandLine == legacy &&
+                    failed.CompareAttempts == 1 && failed.WriteAttempts == 1 &&
+                    failed.DeleteAttempts == 0,
+                    "A failed migration write was reported as successful or changed the entry.");
+
+                var raced = new TestStartupRegistrationStore { CommandLine = legacy };
+                raced.BeforeCompare = delegate { raced.CommandLine = foreign; };
+                var racedRegistration = new StartupRegistration(raced, executable,
+                    delegate(string path) { return null; });
+                Assert(!racedRegistration.TryUpgradeLegacyVerifiedCommand(true, out upgraded, out error) &&
+                    !upgraded && !String.IsNullOrEmpty(error) && raced.CommandLine == foreign &&
+                    raced.CompareAttempts == 1 && raced.WriteAttempts == 0 &&
+                    raced.DeleteAttempts == 0,
+                    "A concurrent registry change was overwritten by migration.");
+
+                var unsupported = new TestStartupRegistrationStore { CommandLine = legacy };
+                var unsupportedRegistration = new StartupRegistration(
+                    new TestStartupRegistrationStoreWithoutCompare(unsupported), executable,
+                    delegate(string path) { return null; });
+                Assert(!unsupportedRegistration.TryUpgradeLegacyVerifiedCommand(true, out upgraded,
+                    out error) && !upgraded && !String.IsNullOrEmpty(error) &&
+                    unsupported.CommandLine == legacy &&
+                    unsupported.CompareAttempts == 0 && unsupported.WriteAttempts == 0 &&
+                    unsupported.DeleteAttempts == 0,
+                    "Migration used an unconditional write when compare-and-write was unavailable.");
+            }
+            finally
+            {
+                DeleteStartupVerificationFixture(executable);
+            }
+        }
+
+        private static void TestStartupVerificationFailure()
+        {
+            string executable = CreateStartupVerificationFixture();
+            try
+            {
+                var store = new TestStartupRegistrationStore();
+                var registration = new StartupRegistration(store, executable,
+                    delegate(string path) { return "The executable is unsigned."; });
+                string hash, error;
+                StartupRegistrationState state;
+                Assert(ExecutableTrust.IsStartupFileLock(
+                    new IOException("sharing violation", unchecked((int)0x80070020))) &&
+                    ExecutableTrust.IsStartupFileLock(
+                        new IOException("lock violation", unchecked((int)0x80070021))) &&
+                    !ExecutableTrust.IsStartupFileLock(
+                        new IOException("missing file", unchecked((int)0x80070002))) &&
+                    !ExecutableTrust.IsStartupFileLock(
+                        new IOException("access denied", unchecked((int)0x80070005))) &&
+                    !ExecutableTrust.IsStartupFileLock(null),
+                    "Startup retry classification did not distinguish sharing and lock errors.");
+                Assert(registration.TrySetVerifiedState(true, out state, out error) &&
+                    state == StartupRegistrationState.Current && store.WriteAttempts == 1,
+                    "An initial approval could not be stored: " + error);
+                string command = store.CommandLine;
+                Assert(registration.TryGetVerifiedCommandHash(command, out hash) &&
+                    VsCodeLauncher.IsValidSha256(hash),
+                    "The stored startup approval did not expose its verified identity.");
+                using (var reader = new FileStream(executable, FileMode.Open, FileAccess.Read,
+                    FileShare.Read))
+                {
+                    string sharedHash;
+                    Assert(registration.TryGetStartupIdentity(out sharedHash, out error) &&
+                        sharedHash == hash &&
+                        registration.TryGetState(out state, out error) &&
+                        state == StartupRegistrationState.Current,
+                        "An ordinary shared reader made stable startup verification fail: " + error);
+                }
+
+                using (var locked = new FileStream(executable, FileMode.Open, FileAccess.ReadWrite,
+                    FileShare.None))
+                {
+                    Assert(!registration.TrySetVerifiedState(true, hash, out state, out error) &&
+                        state == StartupRegistrationState.Unverified &&
+                        store.CommandLine == command && store.WriteAttempts == 1 &&
+                        store.DeleteAttempts == 0 && !String.IsNullOrEmpty(error),
+                        "A transient identity failure silently rewrote an existing approval.");
+                    Assert(!registration.TryGetState(out state, out error) &&
+                        state == StartupRegistrationState.Unverified &&
+                        !String.IsNullOrEmpty(error),
+                        "A transient identity failure was misreported as stale or invalid startup state.");
+                    Assert(store.CommandLine == command && store.WriteAttempts == 1 &&
+                        store.DeleteAttempts == 0,
+                        "Reading startup state during a transient failure changed the approval.");
+                }
+
+                Assert(registration.TryGetState(out state, out error) &&
+                    state == StartupRegistrationState.Current &&
+                    store.CommandLine == command,
+                    "An existing startup approval did not recover after a transient failure: " + error);
+                File.Delete(executable);
+                Assert(!registration.TryGetStartupIdentity(out hash, out error) &&
+                    hash == null && !String.IsNullOrEmpty(error),
+                    "A missing executable did not produce an explicit identity failure.");
+                Assert(!registration.TryGetState(out state, out error) &&
+                    state == StartupRegistrationState.Unverified &&
+                    !String.IsNullOrEmpty(error),
+                    "A missing executable was reported as a currently verified copy.");
+                Assert(store.CommandLine == command && store.WriteAttempts == 1 &&
+                    store.DeleteAttempts == 0,
+                    "A missing executable changed the stored approval without user action.");
+            }
+            finally
+            {
+                DeleteStartupVerificationFixture(executable);
+            }
+        }
+
+        private static string CreateStartupVerificationFixture()
+        {
+            string directory = Path.Combine(
+                Path.GetDirectoryName(Assembly.GetExecutingAssembly().Location),
+                "VSCTabs-startup-" + Guid.NewGuid().ToString("N"));
+            Directory.CreateDirectory(directory);
+            string executable = Path.Combine(directory, "VSCTabs 'startup'.exe");
+            File.WriteAllText(executable, "VSCTabs startup verification fixture");
+            return executable;
+        }
+
+        private static void DeleteStartupVerificationFixture(string executable)
+        {
+            for (int attempt = 0; ; attempt++)
+            {
+                try
+                {
+                    Directory.Delete(Path.GetDirectoryName(executable), true);
+                    return;
+                }
+                catch (UnauthorizedAccessException)
+                {
+                    if (attempt == 49) throw;
+                    Thread.Sleep(100);
+                }
+                catch (IOException)
+                {
+                    if (attempt == 49) throw;
+                    Thread.Sleep(100);
+                }
+            }
+        }
+
+        private static void TestStartupVerificationWrapperFailures()
+        {
+            string executable = CreateStartupVerificationFixture();
+            try
+            {
+                string hash = ExecutableTrust.ComputeSha256(executable);
+                string marker = Path.Combine(Path.GetDirectoryName(executable), "started.txt");
+                string command = StartupRegistration.BuildVerifiedCommandLine(executable, hash);
+                File.AppendAllText(executable, " changed");
+                int exitCode;
+                string output = RunHeadlessStartupVerifier(command, marker, out exitCode);
+                Assert(exitCode == 1 &&
+                    output.IndexOf("changed executable", StringComparison.OrdinalIgnoreCase) >= 0 &&
+                    output.IndexOf("Only approve a copy you trust",
+                        StringComparison.OrdinalIgnoreCase) >= 0 && !File.Exists(marker),
+                    "A changed executable did not produce its distinct refusal: " + output);
+
+                hash = ExecutableTrust.ComputeSha256(executable);
+                command = StartupRegistration.BuildVerifiedCommandLine(executable, hash);
+                using (var locked = new FileStream(executable, FileMode.Open, FileAccess.ReadWrite,
+                    FileShare.None))
+                {
+                    output = RunHeadlessStartupVerifier(command, marker, out exitCode);
+                    Assert(exitCode == 1 &&
+                        output.IndexOf("temporarily in use",
+                            StringComparison.OrdinalIgnoreCase) >= 0 &&
+                        output.IndexOf("Reapprove only if",
+                            StringComparison.OrdinalIgnoreCase) >= 0 &&
+                        output.IndexOf("changed executable",
+                            StringComparison.OrdinalIgnoreCase) < 0 && !File.Exists(marker),
+                        "An exhausted file lock did not produce distinct transient guidance: " + output);
+                }
+
+                File.Delete(executable);
+                output = RunHeadlessStartupVerifier(command, marker, out exitCode);
+                Assert(exitCode == 1 &&
+                    output.IndexOf("changed or could not be verified",
+                        StringComparison.OrdinalIgnoreCase) >= 0 &&
+                    output.IndexOf("temporarily in use",
+                        StringComparison.OrdinalIgnoreCase) < 0 &&
+                    output.IndexOf("Only approve a copy you trust",
+                        StringComparison.OrdinalIgnoreCase) < 0 && !File.Exists(marker),
+                    "A generic verification failure was mislabeled as changed or transient: " + output);
+            }
+            finally
+            {
+                DeleteStartupVerificationFixture(executable);
+            }
+        }
+
+        private static string RunHeadlessStartupVerifier(string command, string marker,
+            out int exitCode)
+        {
+            using (Process process = StartHeadlessStartupVerifier(command, marker, null))
+            {
+                if (!process.WaitForExit(30000))
+                {
+                    process.Kill();
+                    process.WaitForExit();
+                    Assert(false, "The headless startup verifier timed out.");
+                }
+                exitCode = process.ExitCode;
+                return process.StandardError.ReadToEnd() + process.StandardOutput.ReadToEnd();
+            }
+        }
+
+        private static void TestStartupVerificationRetryRecovery()
+        {
+            string executable = CreateStartupVerificationFixture();
+            string marker = Path.Combine(Path.GetDirectoryName(executable), "started.txt");
+            FileStream locked = null;
+            Process process = null;
+            Thread reader = null;
+            var retrySeen = new ManualResetEvent(false);
+            const string retrySignal = "VSCTABS_STARTUP_RETRY_TEST";
+            try
+            {
+                File.Copy(Assembly.GetExecutingAssembly().Location, executable, true);
+                string hash = ExecutableTrust.ComputeSha256(executable);
+                string command = StartupRegistration.BuildVerifiedCommandLine(executable, hash);
+                locked = new FileStream(executable, FileMode.Open, FileAccess.ReadWrite,
+                    FileShare.None);
+                process = StartHeadlessStartupVerifier(command, marker, retrySignal);
+                string firstLine = null;
+                reader = new Thread(new ThreadStart(delegate
+                {
+                    try { firstLine = process.StandardOutput.ReadLine(); }
+                    catch (IOException) { }
+                    catch (ObjectDisposedException) { }
+                    finally { retrySeen.Set(); }
+                }));
+                reader.IsBackground = true;
+                reader.Start();
+                Assert(retrySeen.WaitOne(15000) && firstLine == retrySignal,
+                    "The startup verifier did not retry an exclusive file lock.");
+                locked.Dispose();
+                locked = null;
+                Assert(process.WaitForExit(30000) && process.ExitCode == 0,
+                    "The startup verifier did not recover after the lock was released.");
+                Assert(Native.WaitForState(delegate
+                {
+                    return File.Exists(marker) && File.ReadAllText(marker) == "started";
+                }, 100, 100), "The recovered verifier did not launch the approved copy with --tray.");
+                string stderr = process.StandardError.ReadToEnd();
+                Assert(stderr.IndexOf("VSCTabs did not start",
+                    StringComparison.OrdinalIgnoreCase) < 0,
+                    "A recovered transient lock emitted a startup warning: " + stderr);
+            }
+            finally
+            {
+                if (process != null)
+                {
+                    if (!process.HasExited)
+                    {
+                        try { process.Kill(); }
+                        catch (InvalidOperationException) { }
+                        process.WaitForExit();
+                    }
+                }
+                if (locked != null) locked.Dispose();
+                if (reader != null) reader.Join(5000);
+                if (process != null) process.Dispose();
+                if (reader == null || !reader.IsAlive) retrySeen.Dispose();
+                DeleteStartupVerificationFixture(executable);
+            }
+        }
+
+        private static Process StartHeadlessStartupVerifier(string command, string marker,
+            string retrySignal)
+        {
+            int encodedStart = command.LastIndexOf(' ') + 1;
+            string script = Encoding.Unicode.GetString(
+                Convert.FromBase64String(command.Substring(encodedStart)));
+            const string dialog = "[void][Windows.Forms.MessageBox]::Show(";
+            int dialogStart = script.IndexOf(dialog, StringComparison.Ordinal);
+            Assert(dialogStart >= 0, "The startup wrapper did not contain its warning dialog.");
+            int dialogEnd = script.IndexOf(");", dialogStart, StringComparison.Ordinal);
+            Assert(dialogEnd >= 0, "The startup warning dialog could not be redirected.");
+            // Keep production hashing, retry, and launch logic; only redirect the dialog.
+            script = script.Substring(0, dialogStart) +
+                "[Console]::Error.WriteLine($message)" + script.Substring(dialogEnd + 1);
+            if (retrySignal != null)
+            {
+                const string retryDelay = "$delay*=2;";
+                int retry = script.IndexOf(retryDelay, StringComparison.Ordinal);
+                Assert(retry >= 0, "The startup wrapper did not contain its file-lock retry.");
+                script = script.Insert(retry, "[Console]::Out.WriteLine('" +
+                    retrySignal.Replace("'", "''") + "'); ");
+            }
+            string encoded = Convert.ToBase64String(Encoding.Unicode.GetBytes(script));
+            var start = new ProcessStartInfo
+            {
+                FileName = Path.Combine(Environment.SystemDirectory, "WindowsPowerShell",
+                    "v1.0", "powershell.exe"),
+                Arguments = "-NoProfile -NonInteractive -EncodedCommand " + encoded,
+                UseShellExecute = false,
+                CreateNoWindow = true,
+                RedirectStandardError = true,
+                RedirectStandardOutput = true
+            };
+            start.EnvironmentVariables["VSCTABS_STARTUP_TEST_MARKER"] = marker;
+            Process process = Process.Start(start);
+            Assert(process != null, "The headless startup verifier could not start.");
+            return process;
+        }
+
+        private static string TamperStartupCommand(string command)
+        {
+            int encodedStart = command.LastIndexOf(' ') + 1;
+            char[] tampered = command.ToCharArray();
+            int index = encodedStart;
+            while (index < tampered.Length && !Char.IsLetter(tampered[index])) index++;
+            Assert(index < tampered.Length, "The startup verifier did not contain encoded text.");
+            tampered[index] = Char.IsUpper(tampered[index])
+                ? Char.ToLowerInvariant(tampered[index])
+                : Char.ToUpperInvariant(tampered[index]);
+            string result = new string(tampered);
+            string originalScript = Encoding.Unicode.GetString(
+                Convert.FromBase64String(command.Substring(encodedStart)));
+            string tamperedScript = Encoding.Unicode.GetString(
+                Convert.FromBase64String(result.Substring(encodedStart)));
+            Assert(String.Equals(command, result, StringComparison.OrdinalIgnoreCase) &&
+                !String.Equals(originalScript, tamperedScript, StringComparison.Ordinal),
+                "The case-tampering fixture did not change the decoded startup script.");
+            return result;
+        }
+
+        private static string BuildLegacyVerifiedCommandLine(string path, string hash)
+        {
+            string script = "$ErrorActionPreference='Stop';\n" +
+                "try {\n" +
+                " $path='" + path.Replace("'", "''") + "';\n" +
+                " $expected='" + hash.ToUpperInvariant() + "';\n" +
+                " $file=[IO.FileInfo]::new($path);\n" +
+                " if ($path.StartsWith('\\\\') -or " +
+                "[IO.DriveInfo]::new([IO.Path]::GetPathRoot($path)).DriveType -ne " +
+                "[IO.DriveType]::Fixed) { throw 'not a fixed local path' };\n" +
+                " $directory=$file.Directory;\n" +
+                " while ($null -ne $directory) { if (([IO.File]::GetAttributes($directory.FullName) " +
+                "-band [IO.FileAttributes]::ReparsePoint) -ne 0) { throw 'reparse path' }; " +
+                "$directory=$directory.Parent };\n" +
+                " if (($file.Attributes -band [IO.FileAttributes]::ReparsePoint) -ne 0) " +
+                "{ throw 'reparse file' };\n" +
+                " $stream=[IO.File]::Open($path,[IO.FileMode]::Open,[IO.FileAccess]::Read," +
+                "[IO.FileShare]::Read);\n" +
+                " try { $sha=[Security.Cryptography.SHA256]::Create(); " +
+                "try { $actual=[BitConverter]::ToString($sha.ComputeHash($stream)).Replace('-','') } " +
+                "finally { $sha.Dispose() }; if ($actual -ne $expected) { throw 'changed executable' }; " +
+                "$process=Start-Process -FilePath $path -ArgumentList '--tray' -PassThru; " +
+                "if ($null -eq $process) { throw 'could not start' } } finally { $stream.Dispose() };\n" +
+                "} catch {\n" +
+                " [Console]::Error.WriteLine($_.Exception.Message);\n" +
+                " Add-Type -AssemblyName System.Windows.Forms;\n" +
+                " [void][Windows.Forms.MessageBox]::Show('VSCTabs did not start because its executable " +
+                "changed or could not be verified. Open VSCTabs and choose Start with Windows again " +
+                "to approve this copy.','VSCTabs startup',[Windows.Forms.MessageBoxButtons]::OK," +
+                "[Windows.Forms.MessageBoxIcon]::Warning);\n" +
+                " exit 1;\n" +
+                "}";
+            string powershell = Path.Combine(Environment.SystemDirectory, "WindowsPowerShell",
+                "v1.0", "powershell.exe");
+            return StartupRegistration.QuoteArgument(powershell) +
+                " -NoProfile -NonInteractive -WindowStyle Hidden -EncodedCommand " +
+                Convert.ToBase64String(Encoding.Unicode.GetBytes(script));
         }
 
         private static void TestNativeTrayPersistence()
@@ -3822,21 +4516,27 @@ namespace VSCTabs
         }
 
         private sealed class TestStartupRegistrationStore :
-            IStartupRegistrationStore, IStartupRegistrationStateStore
+            IStartupRegistrationStore, IStartupRegistrationStateStore,
+            IStartupRegistrationCompareStore
         {
             internal string CommandLine;
+            internal string[] CommandLines;
             internal bool InvalidValue;
             internal int ReadAttempts;
             internal int WriteAttempts;
+            internal int CompareAttempts;
             internal int DeleteAttempts;
             internal bool FailRead;
             internal bool FailWrite;
             internal bool FailDelete;
+            internal Action BeforeCompare = delegate { };
 
             public bool TryRead(out string commandLine, out string error)
             {
                 ReadAttempts++;
-                commandLine = InvalidValue ? null : CommandLine;
+                commandLine = InvalidValue ? null : CommandLines != null
+                    ? CommandLines.Length > 0 ? CommandLines[0] : null
+                    : CommandLine;
                 error = FailRead ? "Injected startup read failure." : null;
                 if (!FailRead && InvalidValue)
                     error = "Injected non-text startup value.";
@@ -3847,9 +4547,9 @@ namespace VSCTabs
             {
                 ReadAttempts++;
                 result = new StartupRegistrationReadResult(
-                    InvalidValue || CommandLine == null
+                    CommandLines ?? (InvalidValue || CommandLine == null
                         ? new string[0]
-                        : new[] { CommandLine },
+                        : new[] { CommandLine }),
                     InvalidValue);
                 error = FailRead ? "Injected startup read failure." : null;
                 return !FailRead;
@@ -3861,7 +4561,41 @@ namespace VSCTabs
                 error = FailWrite ? "Injected startup write failure." : null;
                 if (FailWrite) return false;
                 CommandLine = value;
+                CommandLines = null;
                 InvalidValue = false;
+                return true;
+            }
+
+            public bool TryCompareAndWrite(string expected, string value, out bool written,
+                out string error)
+            {
+                CompareAttempts++;
+                written = false;
+                if (BeforeCompare != null) BeforeCompare();
+                if (FailRead)
+                {
+                    error = "Injected startup compare failure.";
+                    return false;
+                }
+                string current = CommandLines != null
+                    ? CommandLines.Length == 1 ? CommandLines[0] : null
+                    : CommandLine;
+                if (InvalidValue || !String.Equals(current, expected, StringComparison.Ordinal))
+                {
+                    error = null;
+                    return true;
+                }
+                WriteAttempts++;
+                if (FailWrite)
+                {
+                    error = "Injected startup write failure.";
+                    return false;
+                }
+                CommandLine = value;
+                CommandLines = null;
+                InvalidValue = false;
+                written = true;
+                error = null;
                 return true;
             }
 
@@ -3871,8 +4605,40 @@ namespace VSCTabs
                 error = FailDelete ? "Injected startup delete failure." : null;
                 if (FailDelete) return false;
                 CommandLine = null;
+                CommandLines = null;
                 InvalidValue = false;
                 return true;
+            }
+        }
+
+        private sealed class TestStartupRegistrationStoreWithoutCompare :
+            IStartupRegistrationStore, IStartupRegistrationStateStore
+        {
+            private readonly TestStartupRegistrationStore store;
+
+            internal TestStartupRegistrationStoreWithoutCompare(TestStartupRegistrationStore store)
+            {
+                this.store = store;
+            }
+
+            public bool TryRead(out string commandLine, out string error)
+            {
+                return store.TryRead(out commandLine, out error);
+            }
+
+            public bool TryReadState(out StartupRegistrationReadResult result, out string error)
+            {
+                return store.TryReadState(out result, out error);
+            }
+
+            public bool TryWrite(string commandLine, out string error)
+            {
+                return store.TryWrite(commandLine, out error);
+            }
+
+            public bool TryDelete(out string error)
+            {
+                return store.TryDelete(out error);
             }
         }
 

@@ -178,7 +178,11 @@ state unchanged.
   Signed copies in protected fixed-local paths can enable startup directly.
   Unsigned or user-writable copies on fixed local, non-reparse paths can opt in
   with explicit approval; Windows PowerShell verifies the exact SHA-256 before
-  launch and refuses changed copies.
+  launch and refuses changed copies. A brief executable-sharing lock is retried;
+  a persistent lock or unreadable file is reported without launching. Reapprove
+  only a trusted copy after a deliberate change, not to clear a temporary lock.
+  Opening VSCTabs normally upgrades an older approved verifier in place when the
+  executable hash still matches; no new approval is needed.
 - VS Code processes remain independent if VSCTabs exits. A normal exit
   attempts to restore each managed window's original position and state.
 

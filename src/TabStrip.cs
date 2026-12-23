@@ -424,6 +424,7 @@ namespace VSCTabs
                 }));
             };
             locationMonitor = new Native.WindowLocationMonitor(WindowLocationChanged);
+            UpgradeLegacyStartupVerifier(!startInTray);
         }
 
         protected override bool ShowWithoutActivation { get { return true; } }
@@ -495,6 +496,7 @@ namespace VSCTabs
 
         private void ShowTabStrip()
         {
+            UpgradeLegacyStartupVerifier(true);
             stripHiddenByUser = false;
             if (WindowState == FormWindowState.Minimized) WindowState = FormWindowState.Normal;
             Show();
@@ -595,13 +597,33 @@ namespace VSCTabs
             RefreshStartupStateWithWarnings(true);
         }
 
+        private void UpgradeLegacyStartupVerifier(bool manualOpen)
+        {
+            bool upgraded;
+            string error;
+            if (!startupRegistration.TryUpgradeLegacyVerifiedCommand(manualOpen,
+                out upgraded, out error))
+            {
+                if (!String.IsNullOrEmpty(error)) ShowRuntimeWarning(error);
+                return;
+            }
+            if (upgraded)
+            {
+                startupState = StartupRegistrationState.Current;
+                trayStart.Checked = groupStart.Checked = true;
+            }
+        }
+
         private void RefreshStartupStateWithWarnings(bool warn)
         {
             StartupRegistrationState state;
             string error;
             if (!startupRegistration.TryGetState(out state, out error))
             {
-                MarkStartupStateUnavailable();
+                if (state == StartupRegistrationState.Unverified)
+                    ApplyStartupStateWithWarnings(state, false);
+                else
+                    MarkStartupStateUnavailable();
                 if (warn) ShowRuntimeWarning(error);
                 return;
             }
@@ -628,7 +650,7 @@ namespace VSCTabs
                     "If it changes, VSCTabs will not launch it. Enable startup for this copy?",
                     "Approve VSCTabs startup"))
                     return;
-                success = startupRegistration.TrySetVerifiedState(true, out state, out error);
+                success = startupRegistration.TrySetVerifiedState(true, hash, out state, out error);
             }
             else
                 success = startupRegistration.TrySetState(desired, out state, out error);
@@ -662,7 +684,10 @@ namespace VSCTabs
             }
             else
             {
-                MarkStartupStateUnavailable();
+                if (actual == StartupRegistrationState.Unverified)
+                    ApplyStartupStateWithWarnings(actual, false);
+                else
+                    MarkStartupStateUnavailable();
                 if (!String.IsNullOrEmpty(readError))
                     error = (String.IsNullOrEmpty(error) ? String.Empty : error + " ") +
                         readError;
@@ -688,16 +713,21 @@ namespace VSCTabs
                     ? "Start with Windows (in tray) — invalid entry"
                     : state == StartupRegistrationState.Unsafe
                         ? "Start with Windows (in tray) — unsafe entry"
-                        : "Start with Windows (in tray)";
+                        : state == StartupRegistrationState.Unverified
+                            ? "Start with Windows (in tray) — verification unavailable"
+                            : "Start with Windows (in tray)";
             trayStart.AccessibleName = trayStart.Text;
             trayRemoveStartup.Available = state == StartupRegistrationState.Stale ||
                 state == StartupRegistrationState.Invalid ||
-                state == StartupRegistrationState.Unsafe;
+                state == StartupRegistrationState.Unsafe ||
+                state == StartupRegistrationState.Unverified;
             trayRemoveStartup.Text = state == StartupRegistrationState.Invalid
                 ? "Remove invalid Windows startup entry"
                 : state == StartupRegistrationState.Unsafe
                     ? "Remove unsafe Windows startup entry"
-                    : "Remove stale Windows startup entry";
+                    : state == StartupRegistrationState.Unverified
+                        ? "Remove unverified Windows startup entry"
+                        : "Remove stale Windows startup entry";
             trayRemoveStartup.AccessibleName = trayRemoveStartup.Text;
             trayRemoveStartup.Enabled = true;
             groupStart.Checked = trayStart.Checked;
@@ -708,7 +738,9 @@ namespace VSCTabs
                     ? "Start with Windows — invalid entry"
                     : state == StartupRegistrationState.Unsafe
                         ? "Start with Windows — unsafe entry"
-                        : "Start with Windows";
+                        : state == StartupRegistrationState.Unverified
+                            ? "Start with Windows — verification unavailable"
+                            : "Start with Windows";
             groupStart.AccessibleName = groupStart.Text;
             groupRemoveStartup.Available = trayRemoveStartup.Available;
             groupRemoveStartup.Text = trayRemoveStartup.Text;
@@ -744,6 +776,13 @@ namespace VSCTabs
                     "trusted for automatic startup. Remove the entry.";
                 groupStart.ToolTipText = trayStart.ToolTipText;
             }
+            else if (state == StartupRegistrationState.Unverified)
+            {
+                trayStart.ToolTipText =
+                    "VSCTabs could not verify the existing startup command. Reopen this menu " +
+                    "to retry, or remove the entry.";
+                groupStart.ToolTipText = trayStart.ToolTipText;
+            }
             else
             {
                 trayStart.ToolTipText =
@@ -776,6 +815,7 @@ namespace VSCTabs
                 reportedStartupState = null;
             }
 
+            if (state == StartupRegistrationState.Unverified) return;
             string policyError = startupRegistration.GetExecutableTrustError();
             if (policyError != null)
             {
