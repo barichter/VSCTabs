@@ -223,3 +223,8 @@ canonical separates visual re-layout from project ordering and release state.
 **By:** Dallas and Kane
 **What:** Retry only Windows sharing/lock errors 32/33 (four retries; 250/500/1000/2000 ms) when reading the approved executable; keep `FileShare.Read` through process creation. Recognize current and prior generated verifiers; preserve case-insensitive outer PowerShell syntax but compare encoded Base64 case-sensitively. An unreadable matching command is `Unverified` (failed state read), not stale; never silently rewrite an approval or launch a changed executable. Refuse digest mismatches immediately, and recheck the digest captured for approval before writing.
 **Why:** An exclusive lock previously looked stale, and case-insensitive whole-command matching could accept altered Base64. The isolated seams are `StartupRegistration.TryGetState`, `TryGetStartupIdentity`, and the in-memory registration store.
+
+### 2026-12-23T13:33:36.316-06:00: Safely migrate exact legacy startup approvals
+**By:** Dallas and Kane
+**What:** Manual opening, including normal duplicate Show (never `--tray`), upgrades only the exact prior generated verifier when its approved SHA-256 matches the current executable, without reapproval. Recheck the sole text Run value and update the same current/legacy value name and kind in place; serialize same-process writes and do not overwrite concurrent edits or claim failed writes succeeded. Read-only checks and changed, unreadable, missing, tampered, foreign, unsafe, stale, or invalid entries never migrate.
+**Why:** Recognition alone left users on the old warning-only wrapper. The fake compare-and-write registry and exact legacy fixture isolate tests without touching real startup entries.
