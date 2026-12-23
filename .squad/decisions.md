@@ -218,3 +218,8 @@ cancel any pending drag when display DPI changes.
 **Why:** Recreating visual controls while Windows changes monitor/DPI coordinate
 space can orphan input handlers and discard identity. Keeping group state
 canonical separates visual re-layout from project ordering and release state.
+
+### 2026-12-23T13:33:36.316-06:00: Distinguish transient startup verification failures
+**By:** Dallas and Kane
+**What:** Retry only Windows sharing/lock errors 32/33 (four retries; 250/500/1000/2000 ms) when reading the approved executable; keep `FileShare.Read` through process creation. Recognize current and prior generated verifiers; preserve case-insensitive outer PowerShell syntax but compare encoded Base64 case-sensitively. An unreadable matching command is `Unverified` (failed state read), not stale; never silently rewrite an approval or launch a changed executable. Refuse digest mismatches immediately, and recheck the digest captured for approval before writing.
+**Why:** An exclusive lock previously looked stale, and case-insensitive whole-command matching could accept altered Base64. The isolated seams are `StartupRegistration.TryGetState`, `TryGetStartupIdentity`, and the in-memory registration store.
