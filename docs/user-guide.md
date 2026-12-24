@@ -5,11 +5,12 @@ strip. Each tab represents a live VS Code window, so selecting it brings that
 project's editor, Explorer, terminal, and chat into view without merging or
 changing the project.
 
-This guide documents the current source. No GitHub Release is currently
-published; the frozen `v0.2.10` tag exists, but its download assets are not
-available. Build from reviewed source as described in [README.md](../README.md).
-Do not substitute unverified third-party files. The historical package predates
-the tray and optional Windows startup controls documented here.
+This guide documents the `v0.2.11` release and current source. Download the
+[official Windows release](https://github.com/barichter/VSCTabs/releases/tag/v0.2.11)
+or build from reviewed source as described in [README.md](../README.md).
+Do not substitute unverified third-party files. The older guide included in
+the original `v0.2.11` ZIP may refer to `v0.2.10`; the instructions below
+use the published `v0.2.11` archive and executable.
 
 ## Before you start
 
@@ -22,14 +23,12 @@ Eligible windows normally appear in the strip within about one second.
 
 ## Download availability and verification
 
-Check the [GitHub Releases page](https://github.com/barichter/VSCTabs/releases).
-When a versioned release is published, download its ZIP and `SHA256SUMS.txt`
-from that same release. For the historical `v0.2.10` package, the ZIP name is
-`CodeWindowTabs-v0.2.10-windows.zip`. Place both files in one folder, then
-verify the ZIP in PowerShell:
+Open the [VSCTabs 0.2.11 release](https://github.com/barichter/VSCTabs/releases/tag/v0.2.11).
+Download `VSCTabs-v0.2.11-windows.zip` and `SHA256SUMS.txt` from that same
+release. Place both files in one folder, then verify the ZIP in PowerShell:
 
 ```powershell
-$asset = 'CodeWindowTabs-v0.2.10-windows.zip'
+$asset = 'VSCTabs-v0.2.11-windows.zip'
 $entry = Get-Content .\SHA256SUMS.txt |
   Where-Object { $_ -match ('\s+' + [regex]::Escape($asset) + '$') } |
   Select-Object -First 1
@@ -44,9 +43,9 @@ Stop if the command reports an error or the hash does not match. Obtain a fresh
 copy of both files from the trusted release page. If verification succeeds:
 
 ```powershell
-Expand-Archive -LiteralPath .\CodeWindowTabs-v0.2.10-windows.zip `
-  -DestinationPath .\CodeWindowTabs-v0.2.10
-& .\CodeWindowTabs-v0.2.10\CodeWindowTabs.exe
+Expand-Archive -LiteralPath .\VSCTabs-v0.2.11-windows.zip `
+  -DestinationPath .\VSCTabs-v0.2.11
+& .\VSCTabs-v0.2.11\VSCTabs.exe
 ```
 
 The release executable is currently unsigned. Windows may therefore warn that
@@ -304,7 +303,7 @@ relaunch.
 
 ### Windows warns about an unknown publisher
 
-The `v0.2.10` executable is unsigned. Verify the ZIP against
+The `v0.2.11` executable is unsigned. Verify the ZIP against
 `SHA256SUMS.txt` as described above, and use only files from a source you trust.
 A checksum does not establish publisher identity. You may instead build from
 reviewed source.
