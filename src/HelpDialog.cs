@@ -102,10 +102,13 @@ explains why; a stale, invalid, or unsafe entry can also be removed there.
 Signed copies in protected fixed-local locations can enable startup directly.
 For an unsigned or user-writable copy on a fixed local, non-reparse path, choose
 Start with Windows and approve that exact copy. VSCTabs verifies its SHA-256 at
-sign-in and will not launch it if it changed. Approve the new copy again after
-rebuilding or moving it. A matching older unverified entry is shown as unsafe
-and can be removed or replaced. The approved copy uses Windows PowerShell as a
-local verifier; it does not use the network.
+sign-in and will not launch it if it changed. Opening VSCTabs normally upgrades
+an older approved verifier in place when the executable hash still matches; no
+new approval is needed. Reopen VSCTabs to retry if the update is blocked.
+An automatic tray launch does not rewrite the entry.
+Approve a trusted new copy again after rebuilding or moving it. A matching older
+unverified entry is shown as unsafe and can be removed or replaced. The approved
+copy uses Windows PowerShell as a local verifier; it does not use the network.
 
 To disable automatic startup, reopen the tray menu and uncheck Start with Windows
 (in tray). A moved or edited command is shown as stale, not disabled, and an

@@ -7,6 +7,7 @@ using System.Security.AccessControl;
 using System.Security.Cryptography;
 using System.Security.Principal;
 using System.Text;
+using System.Threading;
 
 namespace VSCTabs
 {
@@ -25,6 +26,8 @@ namespace VSCTabs
         private const uint WholeChainRevocationCheck = 1;
         private const uint FileTrustSubject = 1;
         private const uint CacheOnlyUrlRetrieval = 0x00001000;
+        internal const int StartupFileLockRetries = 4;
+        internal const int StartupFileLockRetryMilliseconds = 250;
         private static readonly Guid VerifyV2Action =
             new Guid("00aac56b-cd44-11d0-8cc2-00c04fc295ee");
 
@@ -49,27 +52,53 @@ namespace VSCTabs
             if (error != null) return false;
             try
             {
-                hash = ComputeSha256(path);
-                return true;
+                for (int attempt = 0; ; attempt++)
+                {
+                    try
+                    {
+                        hash = ComputeSha256(path);
+                        return true;
+                    }
+                    catch (IOException exception)
+                    {
+                        if (attempt >= StartupFileLockRetries || !IsStartupFileLock(exception))
+                            throw;
+                        Thread.Sleep(StartupFileLockRetryMilliseconds * (1 << attempt));
+                    }
+                }
             }
-            catch (IOException)
+            catch (IOException exception)
             {
+                error = IsStartupFileLock(exception)
+                    ? "VSCTabs could not read the executable to verify its startup identity " +
+                        "because another program is using it. Close applications using it and retry."
+                    : "VSCTabs could not read the executable to verify its startup identity.";
             }
             catch (UnauthorizedAccessException)
             {
+                error = "VSCTabs could not read the executable to verify its startup identity.";
             }
             catch (SecurityException)
             {
+                error = "VSCTabs could not read the executable to verify its startup identity.";
             }
             catch (CryptographicException)
             {
+                error = "VSCTabs could not read the executable to verify its startup identity.";
             }
-            error = "VSCTabs could not read the executable to approve it for startup.";
             return false;
+        }
+
+        internal static bool IsStartupFileLock(IOException exception)
+        {
+            if (exception == null) return false;
+            int code = Marshal.GetHRForException(exception) & 0xFFFF;
+            return code == 32 || code == 33;
         }
 
         internal static string ComputeSha256(string path)
         {
+            // Deny writes and replacement while hashing so approval cannot bind mixed or replaced bytes.
             using (var sha256 = SHA256.Create())
             using (var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read))
             {
